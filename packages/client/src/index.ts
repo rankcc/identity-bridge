@@ -29,8 +29,8 @@ export interface BridgeClient {
 }
 
 /**
- * A failed exchange or Casdoor login. `status` is the HTTP status, or 0 when the transport rejects; `error` is
- * the OAuth error of the answer, or `network`, `bad_response` or `casdoor_error`.
+ * A failed token exchange with the bridge or Casdoor. `status` is the HTTP status, or 0 on transport failure.
+ * `error` holds the returned OAuth error code or one of `network`, `bad_response` and `casdoor_error`.
  *
  * The ES module and CommonJS builds each define this class, so check `error.name === 'BridgeError'` rather than
  * `instanceof` when both may be loaded.

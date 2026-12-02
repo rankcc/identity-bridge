@@ -7,10 +7,11 @@ each domain ([Cloudflare][cf-china], [China Network][cf-china-network]). For mai
 
 ## Pinning a release
 
-A Workers deployment builds from the source of a release tag:
+Choose a [published release](https://github.com/theRank/identity-bridge/releases) and build from its tag.
 
 ```sh
-git clone --depth 1 --branch v1.0.0 https://github.com/theRank/identity-bridge.git
+TAG=vX.Y.Z  # Replace with the chosen release tag.
+git clone --depth 1 --branch "$TAG" https://github.com/theRank/identity-bridge.git
 cd identity-bridge
 npm ci
 ```
@@ -95,15 +96,13 @@ Follow [key rotation](configuration.md#rotating-the-signing-key), applying each 
 
 ## Upgrading
 
-Check out the new tag in the shallow clone, reinstall, and deploy with the same `--name` and `--var`:
+Set `TAG` to the new release tag, reinstall dependencies, then deploy with the same `--name` and `--var`.
 
 ```sh
-git fetch --depth 1 origin tag v1.1.0
-git checkout v1.1.0
+git fetch --depth 1 origin tag "$TAG"
+git checkout "$TAG"
 npm ci
 ```
-
-Or clone the new tag afresh, as above.
 
 ## Trying it locally
 

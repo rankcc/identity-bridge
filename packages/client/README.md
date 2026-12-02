@@ -21,7 +21,7 @@ npm install @therank/identity-bridge-client
 import { createBridgeClient } from '@therank/identity-bridge-client'
 
 const bridge = createBridgeClient({
-    url: 'https://id.acme.example', // the bridge
+    url: 'https://id.acme.example',
     audience: 'acme', // your product's id in the bridge configuration
     getIdpToken: () => idp.getToken(), // a fresh token from your identity provider's SDK
 })
@@ -70,8 +70,6 @@ const bridge = createBridgeClient({
 token. The WeChat app secret stays in Casdoor; the mini program needs only the application's client id. The
 helper reads only token and error fields, never WeChat's session key.
 
-A mini program must meet these constraints:
-
 - **Server domains**: add both the bridge's domain and Casdoor's domain to the mini program's server
   domains. WeChat only lets a mini program call HTTPS domains listed there, and those domains need ICP
   filing.
@@ -109,8 +107,6 @@ A mini program must meet these constraints:
 | `transport` | `Transport` | How requests are sent. Default: the global `fetch`. |
 | `refreshBeforeSeconds` | `number` | Seconds before expiry to exchange again, capped at half the token's lifetime. Default `60`. A negative value or `NaN` throws a `RangeError`. |
 | `now` | `() => number` | Clock in milliseconds, used for elapsed time. Default `Date.now`; a monotonic clock is also supported. |
-
-An option given as `undefined` takes its default.
 
 Returns a client with:
 
@@ -150,7 +146,8 @@ Each call gets a new `wx.login` code and POSTs `client_id`, `code` and `tag=wech
 
 ### `BridgeError`
 
-Thrown for a failed exchange, and for a failed Casdoor login. It has two properties:
+The SDK throws `BridgeError` for a failed token exchange with the bridge or Casdoor. A `wx.login` failure
+rejects with a plain `Error`.
 
 - `status`: the HTTP status of the answer, or `0` when the transport rejects;
 - `error`: a short code, below.

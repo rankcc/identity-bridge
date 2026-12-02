@@ -1,8 +1,7 @@
 # API
 
-The bridge's wire contract with clients, product backends and identity providers (IdPs). The
-[SDKs](integrate.md) implement the client and backend sides; read this to integrate without them or to check
-what they do. Configuration keys named here are described in [configuration.md](configuration.md).
+For SDK examples, see [Integrating a product](integrate.md). Configuration keys are listed in
+[Configuration](configuration.md).
 
 Times are integer seconds since the epoch. Bodies are UTF-8 JSON unless stated otherwise. MUST, SHOULD and
 MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
@@ -119,7 +118,7 @@ An [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) body,
 | Status | `error` | When | `error_description` | Log codes |
 |---|---|---|---|---|
 | 400 | `invalid_request` | Wrong content type; a missing, repeated or invalid parameter; an actor token | `The request is malformed.` | `bad_request` |
-| 400 | `invalid_request` | Any subject token failure, processing steps 3 to 7, or an invalid `uid` override | `The subject token is not acceptable.` | `malformed_token`, `untrusted_issuer`, `bad_algorithm`, `bad_signature`, `unknown_key`, `expired`, `too_old`, `not_yet_valid`, `missing_claim`, `claim_mismatch`, `client_mismatch`, `bad_uid` |
+| 400 | `invalid_request` | Invalid subject token or `uid` override | `The subject token is not acceptable.` | `malformed_token`, `untrusted_issuer`, `bad_algorithm`, `bad_signature`, `unknown_key`, `expired`, `too_old`, `not_yet_valid`, `missing_claim`, `claim_mismatch`, `client_mismatch`, `bad_uid` |
 | 400 | `invalid_target` | Unknown `audience`; more than one `audience`; `resource` present | `The requested audience is not available.` | `unknown_product`, `bad_request` |
 | 400 | `invalid_scope` | `scope` present | `Scopes are not supported.` | `bad_request` |
 | 400 | `unsupported_grant_type` | `grant_type` present but not token exchange | `Only token exchange is supported.` | `unsupported_grant` |
@@ -127,9 +126,7 @@ An [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) body,
 | 503 | `temporarily_unavailable` | The IdP's JWKS could not be fetched or used | `The identity provider is unavailable.` | `jwks_unavailable` |
 | 500 | `server_error` | [Failure mode](#failure-mode) or an unexpected error | `The service failed.` | `runtime_unavailable`, `internal_error` |
 
-Every subject token failure gives the same `error` and description, so the endpoint does not tell a caller
-which check failed. The precise reason is the log code, described in
-[configuration.md](configuration.md#log-codes).
+For the reason a token was rejected, look up the request's [log code](configuration.md#log-codes).
 
 When a request breaks several rules, the first that applies decides the answer: the content type, the body
 size, a repeated `audience` (`invalid_target`), any other repeated parameter (`invalid_request`), a missing
@@ -155,11 +152,11 @@ Every `POST` and `OPTIONS` response from `/token` carries `Vary: Origin`; a `405
   `allowedOrigins` of the product named by `audience`. It is sent on success and on every error after the
   product is resolved, so a browser can read the error.
 
-An origin that is not listed gets no CORS headers, but the request is still processed: CORS is a browser
-control, not authentication. A form-encoded `POST` without custom headers is a CORS simple request and is not
-preflighted; the preflight serves clients that add headers. CORS concerns browsers only: native apps need no
-`allowedOrigins` entry, and a WeChat mini program's requests are governed by its server domain list instead
-([WeChat][wx-network]).
+A browser can send a form-encoded `POST` with only CORS-safelisted headers without a preflight. If it requests
+permission to send a custom header such as `X-Request-ID`, the preflight allows only `Content-Type` and the
+browser blocks the `POST`. For a `POST` that reaches the bridge, `allowedOrigins` controls whether the
+browser can read the response. Native apps need no entry. WeChat mini programs use their
+[server domain list][wx-network].
 
 ## Access token
 

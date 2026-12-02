@@ -12,17 +12,18 @@ service stops, rather than billing more ([billing][esa-billing]). The plan also 
 
 ## Deploying
 
-A deployment uses the release's `esa.js`, a single file with jose built in, and the repository's
-`scripts/deploy-esa.ts`, from a checkout of the same tag:
+Choose a [published release](https://github.com/theRank/identity-bridge/releases) and use its tag for both
+`esa.js` and the deploy script.
 
 ```sh
-git clone --depth 1 --branch v1.0.0 https://github.com/theRank/identity-bridge.git
+TAG=vX.Y.Z  # Replace with the chosen release tag.
+git clone --depth 1 --branch "$TAG" https://github.com/theRank/identity-bridge.git
 cd identity-bridge
-curl -fsSLO https://github.com/theRank/identity-bridge/releases/download/v1.0.0/esa.js
-curl -fsSLO https://github.com/theRank/identity-bridge/releases/download/v1.0.0/esa.js.sha256
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/esa.js"
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/esa.js.sha256"
 sha256sum -c esa.js.sha256
 
-export ALIBABA_CLOUD_ACCESS_KEY_ID=<access key id>
+export ALIBABA_CLOUD_ACCESS_KEY_ID='your-access-key-id'
 read -rs ALIBABA_CLOUD_ACCESS_KEY_SECRET && export ALIBABA_CLOUD_ACCESS_KEY_SECRET
 node scripts/deploy-esa.ts --name identity-bridge-acme --bundle esa.js --vars bridge.env
 ```
@@ -179,18 +180,14 @@ file and rerunning the deploy script at each step. The script binds each new cod
 
 ## Upgrading
 
-Check out the new tag in the shallow clone, download that release's `esa.js`, and run the script with the same
-options:
+Set `TAG` to the new release tag in the existing checkout.
 
 ```sh
-git fetch --depth 1 origin tag v1.1.0
-git checkout v1.1.0
-curl -fsSLO https://github.com/theRank/identity-bridge/releases/download/v1.1.0/esa.js
-curl -fsSLO https://github.com/theRank/identity-bridge/releases/download/v1.1.0/esa.js.sha256
-sha256sum -c esa.js.sha256
+git fetch --depth 1 origin tag "$TAG"
+git checkout "$TAG"
 ```
 
-Or clone the new tag afresh, as above.
+Repeat the bundle download, checksum verification and deployment in [Deploying](#deploying).
 
 [esa-billing]: https://help.aliyun.com/en/edge-security-acceleration/esa/user-guide/functions-and-pages-billing
 [esa-overview]: https://www.alibabacloud.com/help/en/edge-security-acceleration/esa/user-guide/what-is-functions-and-pages/

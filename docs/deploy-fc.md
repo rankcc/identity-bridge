@@ -8,12 +8,12 @@ Observations below are from Function Compute 3.0 in `cn-hangzhou` in 2026-11.
 
 ## Pinning a release
 
-The code package is the release's `server.mjs`, zipped alone:
+Choose a [published release](https://github.com/theRank/identity-bridge/releases) and zip its verified Node bundle.
 
 ```sh
-VERSION=v1.0.0
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$VERSION/server.mjs"
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$VERSION/server.mjs.sha256"
+TAG=vX.Y.Z  # Replace with the chosen release tag.
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/server.mjs"
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/server.mjs.sha256"
 sha256sum -c server.mjs.sha256
 zip code.zip server.mjs
 ```
