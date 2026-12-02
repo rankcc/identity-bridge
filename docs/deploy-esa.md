@@ -6,9 +6,10 @@ from the free plan in 2026-11.
 
 ## Activating
 
-Activate Functions and Pages with a plan ([billing][esa-billing]); observed, until then creating a routine fails
-with `ServiceNotOpen`. The free plan includes 100 Credits a month, and when a free plan's Credits run out the
-service stops, rather than billing more ([billing][esa-billing]). The plan also sets the limits below.
+Activate a Compute and AI plan for Functions and Pages. In the November test, creating a routine before
+activation returned `ServiceNotOpen`. The Free plan includes 100 Credits per month and
+stops serving when they run out. The quotas below apply to the current plans. Accounts still on a legacy
+plan keep its quotas until migration. See [ESA billing][esa-billing].
 
 ## Deploying
 
@@ -106,21 +107,15 @@ WEBHOOK_SECRET_CASDOOR_ACME=...
 
 ESA stores secret variables encrypted and passes all variables to the routine ([variables][esa-variables]).
 
-**Capacity.** The free plan allows 16 KiB of function variables, and the Advanced plan 64 KiB
-([billing][esa-billing]). Observed: the free plan's limit is 16 KiB (16,384 characters of names and
-values) in total, with no limit per value. Over it, the script reports ESA's error `400019`.
-[Sizes](configuration.md#sizes) covers what to count.
+**Capacity.** ESA lists 16 KB of function variables on Free and 64 KB on Advanced. The November 2026 Free
+test reached 16,384 characters across names and values. Larger totals returned `400019`.
+See [ESA quotas][esa-billing] and [what to count](configuration.md#sizes).
 
 ## Fetch limit and fan-out
 
-ESA limits the `fetch` calls of one request: 10 on the free plan and 100 on Advanced, according to its billing
-page ([billing][esa-billing]); its overview says 4 ([overview][esa-overview]). Observed: the free plan allows 10,
-and the eleventh throws.
-
-Each webhook delivery to a product is one `fetch`. A webhook source therefore relays to at most 10 products on
-the free plan, or 100 on Advanced. Observed: a source with 11 products failed its eleventh delivery on every
-retry. The bridge cannot know the plan, so it does not check this; keep each source's `products` within the
-limit. A token exchange makes at most one `fetch`, for the IdP's keys.
+Each webhook delivery uses one `fetch` per product. Limit each source's `products` to 10 on Free, 100 on
+Advanced, or the contracted per-request fetch quota on Enterprise. In the November 2026 Free test, the
+eleventh delivery failed on every retry. See [ESA quotas][esa-billing].
 
 ## Default domain and staging
 
@@ -163,8 +158,8 @@ routine's log lines. [What the smoke test checks](../README.md#smoke-test).
 
 ## Other limits
 
-- **CPU.** 100 milliseconds per request ([billing][esa-billing]). Observed from Hangzhou: warm requests take 8 to
-  12 milliseconds, no request came near the limit, and no cold start showed after a deployment.
+- **CPU.** ESA allows 100 milliseconds of CPU time per request ([quotas][esa-billing]). Warm requests
+  measured from Hangzhou took 8 to 12 milliseconds end to end.
 - **Code size.** 4 MB ([overview][esa-overview]); the build fails when `esa.js` exceeds it.
 - **Web APIs.** ESA's list of runtime APIs ([runtime APIs][esa-runtime-api]) leaves out `AbortController` and
   `AbortSignal.timeout`, which the bridge uses. Observed: both work, and `AbortSignal.timeout` rejects with an

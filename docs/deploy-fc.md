@@ -38,14 +38,10 @@ zip code.zip server.mjs
 The fields are those of the `CreateFunction` and `UpdateFunction` APIs ([function][fc-function-struct],
 [custom runtime][fc-custom-runtime-config]); the console has a setting for each.
 
-- **Runtime and layer.** `custom.debian12` is a custom runtime: Function Compute starts the startup command and
-  forwards HTTP requests to the port it listens on ([custom runtime][fc-custom-runtime]). Its official
-  `Nodejs24` layer provides Node.js 24, version 24.22.1 in layer version 2, under `/opt/nodejs24/bin`
-  ([layers][fc-layers], [layer README][fc-layer-readme]). Function Compute's own newest Node.js runtime is
-  `nodejs20` ([runtimes][fc-runtimes]); Node.js 20 reached its end of life on 2026-04-30
-  ([Node.js][node-release]), and releases are built and tested on Node.js 24. Pin the layer version and move to a
-  newer one deliberately: the layer, not the bridge, decides the Node.js patch release.
-  `custom.debian12` is in public preview in some regions only ([custom runtime][fc-custom-runtime]).
+- **Runtime and layer.** Function Compute lists `custom.debian12` for x86_64. Pin the official `Nodejs24`
+  layer in the function's region. Layer version 2 provides Node.js 24.22.1 under `/opt/nodejs24/bin`,
+  matching the Node 24 runtime used to build and test the bridge.
+  See [supported custom runtimes][fc-supported-custom], [layers][fc-layers] and the [layer README][fc-layer-readme].
 - **Port.** Function Compute's default listening port is 9000 ([custom runtime][fc-custom-runtime]), and the
   bridge listens on `PORT`, 8080 by default, so set both. The bridge listens on `0.0.0.0`, as Function Compute
   requires.
@@ -135,8 +131,7 @@ and region; its Personal Edition has no service level agreement, so use the Ente
 [fc-custom-runtime]: https://www.alibabacloud.com/help/en/functioncompute/principles-1
 [fc-layers]: https://www.alibabacloud.com/help/en/functioncompute/configure-common-layers-for-a-function-1
 [fc-layer-readme]: https://github.com/awesome-fc/awesome-layers/blob/453f049114adb7abb332e15dca3a17e9e8facdfe/docs/Nodejs24/README.md
-[fc-runtimes]: https://www.alibabacloud.com/help/en/functioncompute/runtime-intro
-[node-release]: https://github.com/nodejs/Release#end-of-life-releases
+[fc-supported-custom]: https://help.aliyun.com/en/functioncompute/custom-runtime/
 [fc-health-check]: https://www.alibabacloud.com/help/en/functioncompute/configure-a-custom-health-check-policy-for-instances-1
 [fc-concurrency]: https://www.alibabacloud.com/help/en/functioncompute/configure-the-concurrency-of-a-single-instance
 [fc-instance-types]: https://www.alibabacloud.com/help/en/functioncompute/instance-types-and-specifications

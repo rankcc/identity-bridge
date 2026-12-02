@@ -177,9 +177,10 @@ One Casdoor webhook per organization, each relayed by one bridge source that nam
 the [record][casdoor-records] of the API call. Those docs also leave out the extended user option, the token
 fields and the names of the retry fields.
 
-Webhooks need Casdoor 4.28 or later. The bridge names each event by the id of its record
-([event id](api.md#casdoor-sources)), which earlier releases send as `0`: the bridge answers every webhook of
-such a release with `200`, relays nothing and logs [`bad_payload`](configuration.md#log-codes). Those ids
+The bridge uses the stored record id as its [event id](api.md#casdoor-sources).
+[Casdoor 4.27][casdoor-record-427] sends the webhook before storing the record, with id `0`.
+The bridge answers `200`, relays nothing and logs [`bad_payload`](configuration.md#log-codes).
+[Casdoor 4.28][casdoor-record-428] stores the record first. Those ids
 number the rows of one database: after a restore from a backup, or a move to a new database that does not carry
 the records over, Casdoor gives out ids it has used before, and products discard the events that carry them as
 repeats.
@@ -318,15 +319,14 @@ The user object's own `createdTime` and `updatedTime` are not used, as API calle
 
 A mini program signs in with Casdoor's mini program code login:
 
-1. In Casdoor, add a provider with the mini program's AppID and app secret, and add it to the mini program's
-   application. Casdoor's [mini program guide][casdoor-miniprogram] says to use a provider of type `WeChat`;
-   Casdoor 4.29.0 looks for one of type `WeChatMiniProgram` ([source][casdoor-miniprogram-provider]), so use
-   that type.
+1. In Casdoor, add a `WeChatMiniProgram` provider with the mini program's AppID and app secret, then add it
+   to the application. Both [4.29.0][casdoor-miniprogram-provider] and [4.33.0][casdoor-miniprogram-provider-433]
+   select the first provider of this type.
 2. The mini program calls [`wx.login`][wx-login] for a code, valid for five minutes and usable once
    ([login][wx-login-flow]), and posts it with `client_id` and `tag=wechat_miniprogram` to Casdoor's
    `/api/login/oauth/access_token` ([guide][casdoor-miniprogram], [source][casdoor-miniprogram-tag]). No client
    secret is involved: the WeChat app secret stays in Casdoor.
-3. The client SDK does both steps: [`casdoorMiniProgramIdpToken`](integrate.md#wechat-mini-programs).
+   The client SDK's [`casdoorMiniProgramIdpToken`](integrate.md#wechat-mini-programs) handles the login and code exchange.
 
 Add both the bridge's domain and Casdoor's domain to the mini program's server domain list. WeChat lets a mini
 program call only the HTTPS domains listed there, and those domains need ICP filing ([network][wx-network]).
@@ -406,4 +406,7 @@ program call only the HTTPS domains listed there, and those domains need ICP fil
 [casdoor-unaffected]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/controllers/base.go#L423-L431
 [casdoor-mfa]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/controllers/auth.go#L1418-L1425
 [casdoor-miniprogram-provider]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/provider.go#L272-L280
+[casdoor-miniprogram-provider-433]: https://github.com/casdoor/casdoor/blob/v4.33.0/object/provider.go#L272-L280
+[casdoor-record-427]: https://github.com/casdoor/casdoor/blob/v4.27.0/object/record.go#L262-L269
+[casdoor-record-428]: https://github.com/casdoor/casdoor/blob/v4.28.0/object/record.go#L262-L269
 [casdoor-miniprogram-tag]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/token_oauth.go#L65-L75
