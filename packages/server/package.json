@@ -32,7 +32,7 @@
         "test:node": "node test-node/verify.mjs"
     },
     "dependencies": {
-        "jose": "^6.2.17"
+        "jose": "^6.2.18"
     },
     "publishConfig": {
         "access": "public"
