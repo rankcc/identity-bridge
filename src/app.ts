@@ -35,7 +35,6 @@ export function handle(request: Request, runtime: Runtime | RuntimeFailure, deps
     return dispatch(request, runtime, deps, ROUTES)
 }
 
-// handle with the route handlers passed in, so tests can substitute them
 export async function dispatch(request: Request, runtime: Runtime | RuntimeFailure, deps: Deps, routes: Routes): Promise<Response> {
     const start = deps.now()
     const { route, response, ctx } = await answer(request, runtime, deps, routes)

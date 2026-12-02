@@ -135,17 +135,8 @@ curl -sS https://id.acme.example/token \
 {"access_token":"eyJhbGciOiJFUzI1NiIs...","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":900}
 ```
 
-A client that does this itself follows the same pattern as the SDK:
-
-1. Keep the access token in memory, never in persistent storage. Note when it arrived.
-2. Reuse it while more than `min(60, expires_in / 2)` seconds of its `expires_in` remain, counted from its
-   arrival by the client's own clock. The device's clock may be wrong, so do not compare the JWT's `exp` with
-   it.
-3. When it is due, get a fresh IdP token and exchange again. Let concurrent callers wait for the one exchange
-   in flight.
-4. Retry `503 temporarily_unavailable`, and a request that got no answer, a couple of times with the same IdP
-   token, after a short wait. Do not retry other errors; handle `400 invalid_request` as [above](#clients).
-5. On sign-out, drop the token.
+Keep the access token in memory and clear it on sign-out. Count its lifetime from receipt using `expires_in`.
+For refresh timing, concurrent calls and retries, follow the [client SDK's exchange rules](../packages/client/README.md#how-it-works).
 
 ## Backends
 
@@ -214,7 +205,6 @@ import (
 	"time"
 )
 
-// userID is the form of every bridge user id: a lowercase UUID
 var userID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Verifier checks the bridge's access tokens and event tokens for one product.
@@ -247,7 +237,7 @@ func (v *Verifier) VerifyAccessToken(token string) (*Claims, error) {
 	if err != nil {
 		return nil, err
 	}
-	if claims.Exp == nil || time.Now().Unix() > *claims.Exp+60 {
+	if claims.Exp == nil || *claims.Exp <= time.Now().Unix()-60 {
 		return nil, errors.New("expired")
 	}
 	return claims, nil
@@ -301,14 +291,15 @@ func (v *Verifier) verify(token, typ string) (*Claims, error) {
 	return &claims, nil
 }
 
-// key returns the JWKS key with this kid, fetching the set again for an unknown kid at most every 30 seconds
+// Refresh known keys after five minutes so the verifier picks up removals during rotation.
 func (v *Verifier) key(kid string) (*ecdsa.PublicKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if key, ok := v.keys[kid]; ok {
+	age := time.Since(v.fetched)
+	if key, ok := v.keys[kid]; ok && age < 5*time.Minute {
 		return key, nil
 	}
-	if time.Since(v.fetched) < 30*time.Second {
+	if age < 30*time.Second {
 		return nil, errors.New("unknown key")
 	}
 	url := v.JWKSURL
@@ -364,7 +355,6 @@ Use it from a handler:
 var verifier = &bridge.Verifier{Issuer: "https://id.acme.example", Audience: "acme"}
 
 func me(w http.ResponseWriter, r *http.Request) {
-	// The scheme is case-insensitive; anything but a bearer token is refused before verifying
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") {
 		unauthorized(w)
@@ -386,9 +376,8 @@ func unauthorized(w http.ResponseWriter) {
 
 #### Python
 
-With [PyJWT](https://pyjwt.readthedocs.io/) 2.9 or later and [`cryptography`](https://cryptography.io/),
-since Python's standard library has no ECDSA: `pip install "pyjwt>=2.9" cryptography`. Earlier PyJWT versions
-do not accept the `PyJWK` that `get_signing_key_from_jwt` returns in `jwt.decode`; with them, pass its `.key`.
+Install [PyJWT with its cryptography dependency](https://pyjwt.readthedocs.io/en/stable/installation.html)
+with `pip install "PyJWT[crypto]>=2.9"`.
 
 ```python
 import re
@@ -397,11 +386,10 @@ import jwt
 
 ISSUER = "https://id.acme.example"
 AUDIENCE = "acme"
-# The form of every bridge user id: a lowercase UUID
 USER_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-# One client, reused: it caches the bridge's keys
-jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", cache_keys=True, timeout=5)
+# Reuse the client and refresh its key set after five minutes so retired keys age out.
+jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", lifespan=300, timeout=5)
 
 
 def _verify(token: str, typ: str, required: list[str]) -> dict:
@@ -520,25 +508,18 @@ request, which is why users are created on first sight, below.
 - **Refresh profiles from token claims, keeping the newest.** Tokens include available email, phone, name and
   picture fields; email and phone appear only when verified. For Casdoor users this is the only way profile
   changes arrive. Tokens from several devices and events in any order all carry profiles, so apply one only if
-  it is not older than the stored one: keep its [`updated_at`](api.md#profile-time) with it, in a column of its
-  own (a table's `updated_at` usually means its last write), and compare. A profile without `updated_at` applies
-  only while none is stored. Then a token issued before the user changed their email, still valid on another
-  device, and a late or redelivered event change nothing:
+  it is at least as recent as the stored profile. Keep the IdP's [`updated_at`](api.md#profile-time) in a
+  dedicated column so unrelated database writes cannot advance it.
 
   ```sql
   UPDATE users SET email = $2, phone = $3, idp_updated_at = $4
    WHERE id = $1 AND (idp_updated_at IS NULL OR idp_updated_at <= $4)
   ```
 
-  With `$4` null, for a profile without `updated_at`, the comparison is unknown, so only a user without a
-  stored time is updated. An equal time applies, so within one second the last profile to arrive wins. Times are
-  whole seconds, and two states of a profile can share one: Clerk users often verify a new address and make it
-  primary within the same second. The later state then still applies, and every token issued after it carries
-  it. A profile from earlier in that second can arrive late and apply too; the next request with a current token
-  writes the latest back, and a stale token has at most `tokenTtlSeconds` to run. Refusing equal times instead
-  would keep whichever came first, possibly the older state, until the IdP's time next moves, which for Clerk
-  takes another change or sign-in. To stop using times, set the stored ones to null before the deployment drops
-  `updatedAt` ([configuration](configuration.md#claim-mapping)).
+  An incoming profile with no timestamp (`$4` is null) can update only a row with no stored timestamp.
+  Equal timestamps are accepted because two changes can fall in the same second. In that case the last
+  arrival wins, even if it carries the older value. Before removing the `updatedAt` mapping, clear the stored
+  timestamps so future profiles can still update those rows. See [claim mapping](configuration.md#claim-mapping).
 - **Keep authorization in the product**, keyed by `sub`. The bridge carries no roles or permissions.
 - **After `user-deleted`**, keep the tombstone: later events for the id change nothing. The bridge does not
   know about the deletion: it still exchanges an IdP token issued before it until that token expires or is too
@@ -550,7 +531,6 @@ request, which is why users are created on first sight, below.
 
 ## Casdoor events products do not receive
 
-Casdoor's webhook relays only what the bridge can trust. Products do not receive profile updates, users created
-without a sign-up flow (such as through the mini program code login or an admin), or deletions other than an
-organization admin's. Those users lose access within the revocation bound instead. The full list and the
-reasons are in [idp-casdoor.md](idp-casdoor.md#what-is-not-relayed).
+Use access tokens to discover Casdoor users created outside sign-up and to refresh their profiles. For a
+deletion that produces no event, access ends within the [revocation bound](api.md#processing) once the IdP
+stops issuing tokens. See [which Casdoor actions are relayed](idp-casdoor.md#what-is-not-relayed).

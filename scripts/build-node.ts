@@ -1,7 +1,3 @@
-// Bundles the Node entry into dist/node/server.mjs, with jose built in, so that it runs alone with plain node.
-//
-//     node scripts/build-node.ts
-
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -1,12 +1,4 @@
-// Checks real Clerk session tokens against the Node bundle using throwaway users. Exits 1 on mismatch.
-//
-//     npm run build:node
-//     CLERK_SECRET_KEY=sk_test_... CLERK_ISSUER=https://<instance>.clerk.accounts.dev node scripts/e2e-clerk.ts
-//
-// Requires a dedicated DEVELOPMENT instance configured as in docs/idp-clerk.md: session creation is
-// development-only, and sk_live_ keys are refused. CLERK_PUBLISHABLE_KEY can supply the issuer instead.
-//
-// Webhooks need a public receiver; they remain covered by fixtures rather than this local run.
+// Creates and deletes users in a dedicated Clerk development instance. See README.md#development for setup.
 
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -190,7 +182,6 @@ async function main(): Promise<void> {
 
     const derived = (userId: string) => uuidv5(JSON.stringify([issuer, userId]), USER_ID_NAMESPACE)
 
-    // ------------------------------------------------------------ checks
 
     await check("a user exchanges their session token, for the id derived from Clerk's issuer and user id, with the mapped profile", async () => {
         const { jwt, userId } = await sessionToken('Nina', 'North')

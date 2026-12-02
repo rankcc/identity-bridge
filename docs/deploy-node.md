@@ -6,7 +6,12 @@ reverse proxy. [Choosing a runtime](../README.md#choosing-a-runtime) compares th
 
 ## Artifacts
 
-Each release provides the same server three ways. Pin a release version, never `latest`.
+Set `VERSION` to a [published release](https://github.com/theRank/identity-bridge/releases) number
+without its leading `v`. The examples use it for both the Git tag and the image tag.
+
+```sh
+export VERSION=X.Y.Z  # Replace with the chosen version number.
+```
 
 | Artifact | What it is |
 |---|---|
@@ -24,9 +29,8 @@ hand; until then, a pull asks for credentials, and the `Dockerfile` or the bundl
 ### The bundle
 
 ```sh
-VERSION=v1.0.0
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$VERSION/server.mjs"
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$VERSION/server.mjs.sha256"
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/v$VERSION/server.mjs"
+curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/v$VERSION/server.mjs.sha256"
 sha256sum -c server.mjs.sha256   # on macOS: shasum -a 256 -c server.mjs.sha256
 node server.mjs
 ```
@@ -37,8 +41,8 @@ lines.
 ### Building the image
 
 ```sh
-git clone --depth 1 --branch v1.0.0 https://github.com/theRank/identity-bridge.git
-docker build --build-arg VERSION=1.0.0 --tag identity-bridge:1.0.0 identity-bridge
+git clone --depth 1 --branch "v$VERSION" https://github.com/theRank/identity-bridge.git
+docker build --build-arg VERSION="$VERSION" --tag "identity-bridge:$VERSION" identity-bridge
 ```
 
 Build arguments: `VERSION` and `REVISION` fill the image's OCI labels, and `NPM_CONFIG_REGISTRY` points the
@@ -68,7 +72,7 @@ the secrets below there instead.
 
 ```sh
 docker run --detach --name identity-bridge --publish 127.0.0.1:8080:8080 \
-    --env-file bridge.env ghcr.io/therank/identity-bridge:1.0.0
+    --env-file bridge.env "ghcr.io/therank/identity-bridge:$VERSION"
 ```
 
 `--env-file` makes the values part of the container's configuration, and `docker inspect` shows them to anyone
@@ -82,7 +86,7 @@ drops a trailing newline:
 ```yaml
 services:
   identity-bridge:
-    image: ghcr.io/therank/identity-bridge:1.0.0
+    image: "ghcr.io/therank/identity-bridge:${VERSION:?set VERSION to a release number}"
     command: ["sh", "-c", "BRIDGE_CONFIG=\"$$(cat /run/secrets/bridge_config)\" SIGNING_KEYS=\"$$(cat /run/secrets/signing_keys)\" WEBHOOK_SECRET_CASDOOR_ACME=\"$$(cat /run/secrets/webhook_secret_casdoor_acme)\" exec node server.mjs"]
     ports: ["127.0.0.1:8080:8080"]
     stop_grace_period: 10s
@@ -190,7 +194,12 @@ With throwaway values on `*.example` hosts:
 npm ci
 npm run build:node
 node scripts/dev-env.ts > dev.env
-node --env-file=dev.env dist/node/server.mjs &
+node --env-file=dev.env dist/node/server.mjs
+```
+
+Once the server is listening, run the smoke test in a second terminal.
+
+```sh
 node scripts/smoke.ts http://127.0.0.1:8080 acme
 ```
 

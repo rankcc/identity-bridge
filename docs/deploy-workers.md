@@ -7,10 +7,11 @@ each domain ([Cloudflare][cf-china], [China Network][cf-china-network]). For mai
 
 ## Pinning a release
 
-A Workers deployment builds from the source of a release tag:
+Choose a [published release](https://github.com/theRank/identity-bridge/releases) and build from its tag.
 
 ```sh
-git clone --depth 1 --branch v1.0.0 https://github.com/theRank/identity-bridge.git
+TAG=vX.Y.Z  # Replace with the chosen release tag.
+git clone --depth 1 --branch "$TAG" https://github.com/theRank/identity-bridge.git
 cd identity-bridge
 npm ci
 ```
@@ -65,18 +66,18 @@ is where the SDKs reach the bridge ([issuer](api.md#issuer)).
 
 ## Logs
 
-The Worker writes each [log line](configuration.md#logs) with `console.log`. Workers Logs keeps them only when
-the Worker's observability setting is on ([Workers Logs][cf-logs]), and a Worker that wrangler deploys without
-the setting has it off. The repository's `wrangler.jsonc` therefore turns it on, without invocation logs: those
-are Cloudflare's own record of each request, which the bridge's [promise about its logs](configuration.md#logs)
-does not cover. A wrangler configuration of your own needs the same lines:
+The repository's `wrangler.jsonc` enables [Workers Logs][cf-logs] for the bridge's
+[`console.log` output](configuration.md#logs) and disables Cloudflare's separate per-request invocation logs.
+Use the same settings in a custom Wrangler configuration:
 
 ```jsonc
 "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 ```
 
-On the Free plan Workers Logs keeps 200,000 log events a day for three days ([Workers Logs][cf-logs]). Follow
-the lines live with `npx wrangler tail identity-bridge-acme` ([`wrangler tail`][cf-tail]).
+On Free, Workers Logs shares the account's daily 0.5 GB ingestion allowance with other Observability products.
+Stored data is queryable for seven days. If the account reaches its allowance, ingestion resumes at 00:00 UTC.
+See [Observability pricing][cf-observability-pricing]. To follow this Worker live, run
+`npx wrangler tail identity-bridge-acme` ([Wrangler tail][cf-tail]).
 
 ## Smoke test
 
@@ -95,15 +96,13 @@ Follow [key rotation](configuration.md#rotating-the-signing-key), applying each 
 
 ## Upgrading
 
-Check out the new tag in the shallow clone, reinstall, and deploy with the same `--name` and `--var`:
+Set `TAG` to the new release tag, reinstall dependencies, then deploy with the same `--name` and `--var`.
 
 ```sh
-git fetch --depth 1 origin tag v1.1.0
-git checkout v1.1.0
+git fetch --depth 1 origin tag "$TAG"
+git checkout "$TAG"
 npm ci
 ```
-
-Or clone the new tag afresh, as above.
 
 ## Trying it locally
 
@@ -113,6 +112,11 @@ hosts:
 ```sh
 node scripts/dev-env.ts > .dev.vars
 npm run dev
+```
+
+Once Wrangler reports that it is ready, run the smoke test in a second terminal.
+
+```sh
 node scripts/smoke.ts http://localhost:8787 acme
 ```
 
@@ -129,6 +133,7 @@ node scripts/smoke.ts http://localhost:8787 acme
 [cf-limits]: https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits
 [cf-rate-limit]: https://developers.cloudflare.com/waf/rate-limiting-rules/
 [cf-logs]: https://developers.cloudflare.com/workers/observability/logs/workers-logs/
+[cf-observability-pricing]: https://developers.cloudflare.com/observability/pricing/
 [cf-tail]: https://developers.cloudflare.com/workers/wrangler/commands/workers/#tail
 [wrangler-var-source]: https://github.com/cloudflare/workers-sdk/blob/cc238b23844081895df4145172512bb34e9be87a/packages/wrangler/src/utils/collectKeyValues.ts#L18-L39
 [wrangler-secret-source]: https://github.com/cloudflare/workers-sdk/blob/cc238b23844081895df4145172512bb34e9be87a/packages/wrangler/src/secret/index.ts#L174-L179

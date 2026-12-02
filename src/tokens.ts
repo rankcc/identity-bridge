@@ -15,7 +15,6 @@ export interface TokenEvent {
     profile: Profile
 }
 
-// nowSec is passed to every time setter, so jose never reads the clock
 export async function mintAccessToken(
     keys: SigningKeys,
     config: Config,

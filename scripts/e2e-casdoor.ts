@@ -1,15 +1,6 @@
-// Checks tokens, webhooks and user write permissions against a throwaway Casdoor container and the Node bundle.
-// Setup follows docs/idp-casdoor.md; exits 1 on mismatch.
-//
-//     npm run build:node
-//     node scripts/e2e-casdoor.ts [image]
-//
-// Needs docker and openssl. The image defaults to the Casdoor version the docs were checked against.
-//
-// The bridge requires HTTPS: serve Casdoor's JWKS and the product's event receiver with a temporary certificate
-// trusted by the bridge, and set Casdoor's origin to that HTTPS address.
-//
-// A built-in webhook can reach local addresses and receives all organizations, exercising tenant filtering.
+// The temporary certificate lets the bridge reach Casdoor's JWKS and the event receiver over HTTPS.
+// A built-in webhook can reach local addresses and exercises filtering across organizations.
+// See README.md#development for setup.
 
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'

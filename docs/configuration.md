@@ -13,7 +13,8 @@ Each runtime takes them as environment variables or bindings: see
 [ESA](deploy-esa.md#variables) and [Node](deploy-node.md#configuration-and-secrets). The repository holds no
 deployment values; keep yours with your deployment.
 
-The bridge loads these values once per isolate or process. Invalid configuration or signing keys, or a
+Node loads these values at server startup. Workers and ESA load them on the first request for each environment
+bindings object and reuse the result for requests that share it. Invalid configuration or signing keys, or a
 missing or [whitespace-padded](#webhook-secrets) webhook secret, cause [failure mode](api.md#failure-mode):
 `/healthz` answers `503`, and a [`runtime_load_failed`](#runtime-load-failures) line identifies the problem.
 
@@ -137,7 +138,7 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 | `phoneVerified` | `phone_number_verified` | A claim name, or the literal `true` |
 | `name` | `name` | The display name |
 | `picture` | `picture` | The avatar URL |
-| `updatedAt` | none | The claim holding when the profile was current, a NumericDate: `updated_at` for Clerk ([setup](idp-clerk.md#session-token)), `iat` for Casdoor. Turns on [`updated_at`](api.md#profile-time) in the IdP's access tokens and events together. Only for an IdP whose products bind no other IdP |
+| `updatedAt` | none | The IdP claim giving the profile time as a NumericDate. Use `updated_at` for [Clerk](idp-clerk.md#session-token) and `iat` for Casdoor. The bridge includes a valid [profile time](api.md#profile-time) in its access tokens and in profiles on user-created and user-updated events. |
 
 - A verified flag counts only when the claim's value is the boolean `true`.
 - An email is kept only when verified and containing `@`. A phone number is kept only when verified and
@@ -146,13 +147,10 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 - With `phoneRegion`, the `phone` claim is a national number, digits that do not begin with a zero, and its
   region is an ISO 3166-1 code in capitals. The bridge joins them into E.164 by the region's calling code, and
   drops a pair that makes no number ([Casdoor](idp-casdoor.md#phone-numbers)).
-- `updatedAt` has no default: the token's `iat` is right for Casdoor and wrong for Clerk. Map it only once the
-  IdP's tokens carry the claim: before that, events have times and tokens do not, and products ignore every token
-  after the first event. Each IdP's times mean something else, so a product that compares them must take them
-  from one IdP: an IdP that maps `updatedAt` cannot share a product with another IdP. Once products store
-  times, keep it on. Without it, tokens carry no time, and a product that keeps the newest profile ignores
-  them, so stored emails and phones stop changing: entirely for Casdoor, whose profile changes arrive only in
-  tokens. To turn it off, have products clear their stored times first ([integrate.md](integrate.md#data-rules)).
+- Enable `updatedAt` after the IdP's tokens carry the claim. Once a product stores a timestamp for a user,
+  untimed profiles can no longer update that row. Each product using this mapping must bind a single IdP
+  because providers timestamp different things. Before disabling the mapping, clear stored profile times
+  as described in the [data rules](integrate.md#data-rules).
 - Claim names depend on the IdP. Casdoor's depend on the application's token format: with `JWT-Custom`, a
   selected field such as `EmailVerified` becomes the claim `emailVerified`, and `Properties.uid` becomes a
   top-level `uid` claim ([idp-casdoor.md](idp-casdoor.md#token-format)).
@@ -160,8 +158,8 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 ### Choosing the durations
 
 `maxTokenAgeSeconds` and `tokenTtlSeconds` bound how long a user the IdP cut off keeps access, about 32 minutes
-with the defaults ([revocation bound](api.md#processing)). Lower them for a faster cut-off; each client
-exchanges about once per `tokenTtlSeconds`, so a shorter lifetime means more exchanges.
+with the defaults ([revocation bound](api.md#processing)). Shorter access token lifetimes make active clients
+exchange more often. With the defaults, the client SDK refreshes on the first call at or after 14 minutes.
 
 ## Signing keys
 
@@ -210,9 +208,9 @@ rotation needs only the public keys, which the bridge publishes.
    ' https://id.acme.example
    ```
 
-2. Deploy `signing-keys.next.json` as `SIGNING_KEYS` and run the smoke test. New tokens carry the new `kid`;
-   verifiers that cached the old JWKS fetch it again when they meet the unknown `kid`, as jose and the server
-   SDK do.
+2. Deploy `signing-keys.next.json` as `SIGNING_KEYS` and run the smoke test. New tokens carry the new `kid`.
+   The server SDK refreshes its JWKS on an unknown `kid` only after its 30-second cooldown. A verifier that
+   just fetched the old key set can reject a newly signed token during that window.
 3. After all replicas have switched keys, wait at least `tokenTtlSeconds` plus the verifiers' clock tolerance
    (60 seconds at most), so access tokens signed with the old keys have expired. If a product queues signed
    event tokens for later verification, retain the old public keys until those events are processed: events
@@ -316,7 +314,7 @@ webhooks; a rise of `jwks_unavailable`; and, after an IdP change, `untrusted_iss
 
 ### Runtime load failures
 
-Once per isolate or process, a runtime that failed to load also writes:
+Each failed runtime load writes one line with the reason:
 
 ```json
 {"event":"runtime_load_failed","reason":"config: products.acme.idps[0].idp: unknown idp \"clerk-acm\""}

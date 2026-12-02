@@ -22,7 +22,7 @@ Create one verifier and reuse it, so the bridge's keys stay cached between reque
 import { BridgeTokenError, createVerifier } from '@therank/identity-bridge-server'
 
 const verifier = createVerifier({
-    issuer: 'https://id.acme.example', // the bridge
+    issuer: 'https://id.acme.example',
     audience: 'acme', // your product's id in the bridge configuration
 })
 ```
@@ -67,10 +67,9 @@ async function events(request: Request): Promise<Response> {
 }
 ```
 
-Implement `applyOnce` in your database: deduplicate by `jti` and apply the change in one transaction, then
-answer `202`. Separate `seen` and `apply` calls can race. The bridge counts any `2xx` as delivered; other
-statuses fail the delivery and let the IdP retry according to its policy. Events may arrive more than once,
-out of order, or after the user's first request. See the
+In `applyOnce`, record the `jti` and apply the change in one transaction so concurrent deliveries cannot
+apply it twice. Return `202` once committed. The bridge accepts any `2xx` and reports other statuses as
+delivery failures to the IdP. Events can arrive out of order or after the user's first request. See the
 [event handling example](https://github.com/theRank/identity-bridge/blob/main/docs/integrate.md#consuming-events)
 for deduplication and deletion handling.
 

@@ -1,8 +1,3 @@
-// Bundles the ESA entry into dist/esa/esa.js, the single file an ESA Functions and Pages routine runs, with jose
-// built in. Fails if the bundle would import anything, which ESA cannot resolve, or exceed ESA's code package limit.
-//
-//     node scripts/build-esa.ts
-
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,7 +16,6 @@ const result = await build({
     platform: 'browser',
     conditions: ['workerd', 'worker', 'browser'],
     format: 'esm',
-    // A target known to run on ESA
     target: 'es2022',
     outfile: OUTFILE,
     metafile: true,

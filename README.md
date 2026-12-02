@@ -4,8 +4,6 @@ A stateless identity broker for Clerk and Casdoor. Clients exchange an identity 
 short-lived bridge access token through [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693). Product backends
 verify bridge tokens against its JWKS and receive user lifecycle webhooks as signed security event tokens.
 
-This repository provides the service and its TypeScript SDKs; each deployer keeps its own configuration.
-
 ```text
                     1 sign in
   client ─────────────────────────────→ IdP (Clerk, Casdoor)
@@ -29,10 +27,10 @@ This repository provides the service and its TypeScript SDKs; each deployer keep
 - **Stable user ids.** A user's id is the UUIDv5 of the IdP's issuer and subject under a fixed namespace, or an
   id set by an administrator in the IdP. The token and the webhook paths give the same id for the same person,
   and the override keeps ids across a migration to another IdP.
-- **One format.** Access tokens follow RFC 9068, signed with ES256 only, and carry the user id and, when the IdP
-  verified them, the email and phone number, whatever the IdP.
-- **Uniform errors, no personal data in logs.** Every rejected IdP token gets the same error; the precise reason
-  goes to a log code. Logs never hold tokens, emails, phone numbers or payloads.
+- **Access tokens.** The bridge issues the same [token format](docs/api.md#access-token) for both IdPs.
+  It signs with ES256 and includes email and phone claims only for verified values.
+- **Privacy.** Invalid IdP tokens receive the same error. Bridge logs record the reason as a code and omit
+  tokens, email addresses, phone numbers and payloads.
 
 The bridge does not provide sign-in screens, sessions, refresh tokens, a user directory, roles or permissions,
 or linking one person's accounts across IdPs, and it is not an OpenID Provider. IdPs sign users in; products
@@ -43,11 +41,8 @@ keep their own authorization, keyed by the bridge's user id.
 - [API](docs/api.md): the endpoints, the access token, user ids, webhooks and event tokens.
 - [Configuration](docs/configuration.md): the configuration document, secrets, key rotation and logs.
 - IdP setup: [Clerk](docs/idp-clerk.md), [Casdoor](docs/idp-casdoor.md), WeChat mini programs included.
-- Deployment: [Cloudflare Workers](docs/deploy-workers.md),
-  [Alibaba Cloud Function Compute](docs/deploy-fc.md), [Alibaba Cloud ESA](docs/deploy-esa.md),
-  [Node and containers](docs/deploy-node.md).
+- [Choosing a runtime](#choosing-a-runtime) links to each deployment guide.
 - [Integrating a product](docs/integrate.md): clients, backends, Go and Python, events and data rules.
-- [Changelog](CHANGELOG.md).
 
 ## Packages
 
@@ -56,8 +51,7 @@ keep their own authorization, keyed by the bridge's user id.
 | [`@therank/identity-bridge-client`](packages/client/README.md) ([npm](https://www.npmjs.com/package/@therank/identity-bridge-client)) | Browsers, Node.js and WeChat mini programs: token exchange, caching and refresh on demand |
 | [`@therank/identity-bridge-server`](packages/server/README.md) ([npm](https://www.npmjs.com/package/@therank/identity-bridge-server)) | Product backends: access token and event verification |
 
-Both share the bridge's release version. Backends in other languages use a JWT library: see
-[integrate.md](docs/integrate.md#other-languages).
+For other backend languages, see the [Go and Python examples](docs/integrate.md#other-languages).
 
 ## Choosing a runtime
 
@@ -73,16 +67,13 @@ Clerk outside mainland China and Casdoor inside it.
 
 ## Releases
 
-See the [changelog](CHANGELOG.md) for release status. Releases are tagged `vX.Y.Z`; pin a tag for deployment.
-The release workflows publish:
+Pin a published `vX.Y.Z` tag for deployment. See the [changelog](CHANGELOG.md) for release notes.
 
-- on its [GitHub release](https://github.com/theRank/identity-bridge/releases), `server.mjs`, the single-file
-  Node bundle, and `esa.js`, the single-file ESA bundle, each with a `.sha256` file;
-- the image `ghcr.io/therank/identity-bridge:X.Y.Z`, for `linux/amd64` and `linux/arm64`; the highest release
-  that is not a prerelease also gets `X.Y` and `latest`;
-- both npm packages at version `X.Y.Z`.
-
-Workers deployments build from the tag's source.
+- [GitHub Releases](https://github.com/theRank/identity-bridge/releases) provides the Node (`server.mjs`) and
+  ESA (`esa.js`) bundles with SHA-256 checksums. Workers builds use the tagged source.
+- `ghcr.io/therank/identity-bridge:X.Y.Z` supports `linux/amd64` and `linux/arm64`. The highest stable
+  release also gets `X.Y` and `latest`.
+- Both npm packages use version `X.Y.Z`.
 
 ## Smoke test
 

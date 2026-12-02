@@ -97,7 +97,7 @@ async function issue(
     return json(200, body, { ...NO_STORE, ...VARY, ...cors })
 }
 
-// The product is named only in the body, which a preflight does not carry, so an origin of any product is allowed
+// A preflight has no audience, so check the origin against all products.
 function preflight(request: Request, config: Config): Response {
     const origin = request.headers.get('origin')
     const listed = origin !== null && Object.values(config.products).some((product) => product.allowedOrigins.includes(origin))
