@@ -103,9 +103,9 @@ function's logging names a Simple Log Service project and Logstore; with logging
 ## Cold starts
 
 Observed: an instance idle for 5 to 10 minutes is reclaimed, and the next request waits about 0.7 seconds for a
-new one, including Node's start; warm requests take 10 to 20 milliseconds in the region. A client exchanges
-about once per `tokenTtlSeconds`, so few requests meet a cold start. To avoid them, keep a minimum of one
-instance ([cold starts][fc-cold-start], [minimum instances][fc-min-instances]), which is billed while idle.
+new one, including Node's start. Warm requests took 10 to 20 milliseconds in the region. To keep capacity
+warm during idle periods, configure a minimum instance count. Those instances are billed while idle
+([cold starts][fc-cold-start], [minimum instances][fc-min-instances]).
 
 ## Deploying an update
 

@@ -447,19 +447,16 @@ repeated `jti` as already processed: the same event arrives again whenever the I
 
 ## Failure mode
 
-The runtime loads once per isolate (Workers, ESA) or process (Node): the configuration, the signing keys and
-the webhook secret of every configured source. If any part fails, the bridge keeps serving, in failure mode,
-after the `404` and `405` checks:
+If the runtime cannot load its configuration, signing keys or webhook secrets, it still answers unknown
+paths with `404` and unsupported methods on known paths with `405`. For supported routes:
 
 - `/healthz` answers `503 {"status": "unavailable"}`, with `Cache-Control: no-store`;
 - `/token` answers `500 server_error` to `POST` and `OPTIONS` alike, with the headers of a token error,
   `Vary: Origin` included, and no CORS headers;
 - every other route answers `500` with an empty body.
 
-Each such request is logged with the code `runtime_unavailable`, and once per isolate or process the bridge
-logs a `runtime_load_failed` line that says what failed
-([configuration.md](configuration.md#runtime-load-failures)). A deployment that cannot load is therefore
-caught by `/healthz` and the smoke test rather than by the first user.
+Each affected request logs `runtime_unavailable`. The [runtime load failure log](configuration.md#runtime-load-failures)
+gives the reason once per failed load.
 
 An exception that escapes a route gets the answer failure mode gives that route and is logged as
 `internal_error`; on `/token`, once the product is resolved, that `500` also carries the [CORS](#cors) headers.
