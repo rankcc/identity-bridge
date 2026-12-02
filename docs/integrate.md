@@ -205,7 +205,6 @@ import (
 	"time"
 )
 
-// userID is the form of every bridge user id: a lowercase UUID
 var userID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Verifier checks the bridge's access tokens and event tokens for one product.
@@ -238,7 +237,7 @@ func (v *Verifier) VerifyAccessToken(token string) (*Claims, error) {
 	if err != nil {
 		return nil, err
 	}
-	if claims.Exp == nil || time.Now().Unix() > *claims.Exp+60 {
+	if claims.Exp == nil || *claims.Exp <= time.Now().Unix()-60 {
 		return nil, errors.New("expired")
 	}
 	return claims, nil
@@ -292,14 +291,15 @@ func (v *Verifier) verify(token, typ string) (*Claims, error) {
 	return &claims, nil
 }
 
-// key returns the JWKS key with this kid, fetching the set again for an unknown kid at most every 30 seconds
+// Refresh known keys after five minutes so the verifier picks up removals during rotation.
 func (v *Verifier) key(kid string) (*ecdsa.PublicKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if key, ok := v.keys[kid]; ok {
+	age := time.Since(v.fetched)
+	if key, ok := v.keys[kid]; ok && age < 5*time.Minute {
 		return key, nil
 	}
-	if time.Since(v.fetched) < 30*time.Second {
+	if age < 30*time.Second {
 		return nil, errors.New("unknown key")
 	}
 	url := v.JWKSURL
@@ -355,7 +355,6 @@ Use it from a handler:
 var verifier = &bridge.Verifier{Issuer: "https://id.acme.example", Audience: "acme"}
 
 func me(w http.ResponseWriter, r *http.Request) {
-	// The scheme is case-insensitive; anything but a bearer token is refused before verifying
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") {
 		unauthorized(w)
@@ -377,9 +376,8 @@ func unauthorized(w http.ResponseWriter) {
 
 #### Python
 
-With [PyJWT](https://pyjwt.readthedocs.io/) 2.9 or later and [`cryptography`](https://cryptography.io/),
-since Python's standard library has no ECDSA: `pip install "pyjwt>=2.9" cryptography`. Earlier PyJWT versions
-do not accept the `PyJWK` that `get_signing_key_from_jwt` returns in `jwt.decode`; with them, pass its `.key`.
+Install [PyJWT with its cryptography dependency](https://pyjwt.readthedocs.io/en/stable/installation.html)
+with `pip install "PyJWT[crypto]>=2.9"`.
 
 ```python
 import re
@@ -388,11 +386,10 @@ import jwt
 
 ISSUER = "https://id.acme.example"
 AUDIENCE = "acme"
-# The form of every bridge user id: a lowercase UUID
 USER_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-# One client, reused: it caches the bridge's keys
-jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", cache_keys=True, timeout=5)
+# Reuse the client and refresh its key set after five minutes so retired keys age out.
+jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", lifespan=300, timeout=5)
 
 
 def _verify(token: str, typ: str, required: list[str]) -> dict:

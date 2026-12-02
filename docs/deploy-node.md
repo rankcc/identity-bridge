@@ -194,7 +194,12 @@ With throwaway values on `*.example` hosts:
 npm ci
 npm run build:node
 node scripts/dev-env.ts > dev.env
-node --env-file=dev.env dist/node/server.mjs &
+node --env-file=dev.env dist/node/server.mjs
+```
+
+Once the server is listening, run the smoke test in a second terminal.
+
+```sh
 node scripts/smoke.ts http://127.0.0.1:8080 acme
 ```
 

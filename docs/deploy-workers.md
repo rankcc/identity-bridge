@@ -112,6 +112,11 @@ hosts:
 ```sh
 node scripts/dev-env.ts > .dev.vars
 npm run dev
+```
+
+Once Wrangler reports that it is ready, run the smoke test in a second terminal.
+
+```sh
 node scripts/smoke.ts http://localhost:8787 acme
 ```
 
