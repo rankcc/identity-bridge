@@ -1,16 +1,16 @@
-# @therank/identity-bridge-client
+# @rankcc/identity-bridge-client
 
 Client SDK for [identity-bridge](https://github.com/rankcc/identity-bridge). It exchanges your identity
 provider's token for a bridge access token and caches it in memory. `getToken()` refreshes it when needed;
 there is no background refresh. Your backend verifies the bridge token, for example with
-[`@therank/identity-bridge-server`](https://www.npmjs.com/package/@therank/identity-bridge-server).
+[`@rankcc/identity-bridge-server`](https://www.npmjs.com/package/@rankcc/identity-bridge-server).
 
 No dependencies. Runs in browsers with ES2017 and `fetch`, Node.js 22 or newer, and WeChat mini programs.
 
 ## Install
 
 ```sh
-npm install @therank/identity-bridge-client
+npm install @rankcc/identity-bridge-client
 ```
 
 ## Usage
@@ -18,7 +18,7 @@ npm install @therank/identity-bridge-client
 ### Browser
 
 ```ts
-import { createBridgeClient } from '@therank/identity-bridge-client'
+import { createBridgeClient } from '@rankcc/identity-bridge-client'
 
 const bridge = createBridgeClient({
     url: 'https://id.acme.example',
@@ -43,7 +43,7 @@ configuration.
 On Node.js 22 or newer, usage is the same with the global `fetch`. Both `import` and `require` work:
 
 ```js
-const { createBridgeClient } = require('@therank/identity-bridge-client')
+const { createBridgeClient } = require('@rankcc/identity-bridge-client')
 ```
 
 ### WeChat mini programs
@@ -52,8 +52,8 @@ Mini programs have no `fetch`. The `wechat` entry point sends requests with `wx.
 through Casdoor's WeChat mini program login:
 
 ```js
-const { createBridgeClient } = require('@therank/identity-bridge-client')
-const { casdoorMiniProgramIdpToken, wxRequestTransport } = require('@therank/identity-bridge-client/wechat')
+const { createBridgeClient } = require('@rankcc/identity-bridge-client')
+const { casdoorMiniProgramIdpToken, wxRequestTransport } = require('@rankcc/identity-bridge-client/wechat')
 
 const bridge = createBridgeClient({
     url: 'https://id.cn.acme.example',
@@ -158,7 +158,7 @@ When mixing ES module and CommonJS builds, check `error.name` instead of `instan
 defines its own class.
 
 ```ts
-import type { BridgeError } from '@therank/identity-bridge-client'
+import type { BridgeError } from '@rankcc/identity-bridge-client'
 
 function isBridgeError(error: unknown): error is BridgeError {
     return error instanceof Error && error.name === 'BridgeError'

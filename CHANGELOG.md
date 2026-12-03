@@ -47,10 +47,12 @@ breaking change to the [wire contract](docs/api.md) is a new major version of al
 
 ### Packages
 
-- `@therank/identity-bridge-client`: exchange, in-memory cache, refresh and retries, with a WeChat mini program
+- `@rankcc/identity-bridge-client`: exchange, in-memory cache, refresh and retries, with a WeChat mini program
   entry point for Casdoor's mini program login.
-- `@therank/identity-bridge-server`: verification of access tokens and events, every check fixed, with each
+- `@rankcc/identity-bridge-server`: verification of access tokens and events, every check fixed, with each
   profile's `updatedAt`.
+- Both published as `@therank/identity-bridge-client` and `@therank/identity-bridge-server` up to 0.0.6; those
+  names are deprecated.
 
 ### Documentation
 

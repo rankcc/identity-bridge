@@ -1,5 +1,5 @@
 {
-    "name": "@therank/identity-bridge-client",
+    "name": "@rankcc/identity-bridge-client",
     "version": "0.0.0",
     "description": "Client SDK for identity-bridge: exchange an identity provider token for a bridge access token",
     "keywords": [

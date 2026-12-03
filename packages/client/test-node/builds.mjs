@@ -2,19 +2,19 @@
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import * as esm from '@therank/identity-bridge-client'
-import * as esmWechat from '@therank/identity-bridge-client/wechat'
+import * as esm from '@rankcc/identity-bridge-client'
+import * as esmWechat from '@rankcc/identity-bridge-client/wechat'
 
 const require = createRequire(import.meta.url)
-const cjs = require('@therank/identity-bridge-client')
-const cjsWechat = require('@therank/identity-bridge-client/wechat')
+const cjs = require('@rankcc/identity-bridge-client')
+const cjsWechat = require('@rankcc/identity-bridge-client/wechat')
 const file = (path) => new URL(`../${path}`, import.meta.url)
 const json = (path) => JSON.parse(readFileSync(file(path), 'utf8'))
 
-assert.match(import.meta.resolve('@therank/identity-bridge-client'), /\/dist\/index\.js$/)
-assert.match(import.meta.resolve('@therank/identity-bridge-client/wechat'), /\/dist\/wechat\.js$/)
-assert.match(require.resolve('@therank/identity-bridge-client'), /\/dist\/cjs\/index\.js$/)
-assert.match(require.resolve('@therank/identity-bridge-client/wechat'), /\/dist\/cjs\/wechat\.js$/)
+assert.match(import.meta.resolve('@rankcc/identity-bridge-client'), /\/dist\/index\.js$/)
+assert.match(import.meta.resolve('@rankcc/identity-bridge-client/wechat'), /\/dist\/wechat\.js$/)
+assert.match(require.resolve('@rankcc/identity-bridge-client'), /\/dist\/cjs\/index\.js$/)
+assert.match(require.resolve('@rankcc/identity-bridge-client/wechat'), /\/dist\/cjs\/wechat\.js$/)
 assert.equal(json('package.json').main, './dist/cjs/index.js')
 // Node reads dist/cjs as CommonJS whatever the package's type
 assert.deepEqual(json('dist/cjs/package.json'), { type: 'commonjs' })

@@ -48,8 +48,8 @@ keep their own authorization, keyed by the bridge's user id.
 
 | Package | For |
 |---|---|
-| [`@therank/identity-bridge-client`](packages/client/README.md) ([npm](https://www.npmjs.com/package/@therank/identity-bridge-client)) | Browsers, Node.js and WeChat mini programs: token exchange, caching and refresh on demand |
-| [`@therank/identity-bridge-server`](packages/server/README.md) ([npm](https://www.npmjs.com/package/@therank/identity-bridge-server)) | Product backends: access token and event verification |
+| [`@rankcc/identity-bridge-client`](packages/client/README.md) ([npm](https://www.npmjs.com/package/@rankcc/identity-bridge-client)) | Browsers, Node.js and WeChat mini programs: token exchange, caching and refresh on demand |
+| [`@rankcc/identity-bridge-server`](packages/server/README.md) ([npm](https://www.npmjs.com/package/@rankcc/identity-bridge-server)) | Product backends: access token and event verification |
 
 For other backend languages, see the [Go and Python examples](docs/integrate.md#other-languages).
 

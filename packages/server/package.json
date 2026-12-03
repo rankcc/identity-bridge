@@ -1,5 +1,5 @@
 {
-    "name": "@therank/identity-bridge-server",
+    "name": "@rankcc/identity-bridge-server",
     "version": "0.0.0",
     "description": "Server SDK for identity-bridge: verify bridge access tokens and lifecycle events",
     "keywords": [

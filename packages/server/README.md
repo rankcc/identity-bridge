@@ -1,9 +1,9 @@
-# @therank/identity-bridge-server
+# @rankcc/identity-bridge-server
 
 Server SDK for [identity-bridge](https://github.com/rankcc/identity-bridge). It verifies, in your product's
 backend, the bridge access tokens your clients send and the user lifecycle events the bridge delivers.
 Clients get the tokens with
-[`@therank/identity-bridge-client`](https://www.npmjs.com/package/@therank/identity-bridge-client).
+[`@rankcc/identity-bridge-client`](https://www.npmjs.com/package/@rankcc/identity-bridge-client).
 
 Web APIs only, with [jose](https://github.com/panva/jose) as its one dependency. Runs on Node.js 22.12 or newer,
 Cloudflare Workers, Deno and Bun. The package is an ES module only; see [Module format](#module-format).
@@ -11,7 +11,7 @@ Cloudflare Workers, Deno and Bun. The package is an ES module only; see [Module 
 ## Install
 
 ```sh
-npm install @therank/identity-bridge-server
+npm install @rankcc/identity-bridge-server
 ```
 
 ## Usage
@@ -19,7 +19,7 @@ npm install @therank/identity-bridge-server
 Create one verifier and reuse it, so the bridge's keys stay cached between requests:
 
 ```ts
-import { BridgeTokenError, createVerifier } from '@therank/identity-bridge-server'
+import { BridgeTokenError, createVerifier } from '@rankcc/identity-bridge-server'
 
 const verifier = createVerifier({
     issuer: 'https://id.acme.example',
@@ -153,7 +153,7 @@ Invalid options throw from `createVerifier`. Unclassified runtime errors, such a
 
 The package is an ES module only; `import` it. From CommonJS:
 
-- **Node.js**: `require('@therank/identity-bridge-server')` works on Node.js 22.12 or newer, through Node's
+- **Node.js**: `require('@rankcc/identity-bridge-server')` works on Node.js 22.12 or newer, through Node's
   support for `require()` of ES modules.
 - **TypeScript compiled to CommonJS**: set `module` and `moduleResolution` to `nodenext` and write `import`
   statements; TypeScript 5.8 or newer turns them into `require()` calls. With `module` set to `node16`,

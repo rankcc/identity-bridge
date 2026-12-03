@@ -7,8 +7,8 @@ SDKs cover the first two in a few lines; other languages use a standard JWT libr
 
 | Package | For | Reference |
 |---|---|---|
-| [`@therank/identity-bridge-client`](https://www.npmjs.com/package/@therank/identity-bridge-client) | Browsers, Node.js 22 or later, JavaScript apps, WeChat mini programs | [README](../packages/client/README.md) |
-| [`@therank/identity-bridge-server`](https://www.npmjs.com/package/@therank/identity-bridge-server) | Backends on Node.js 22.12 or later, Workers, Deno, Bun | [README](../packages/server/README.md) |
+| [`@rankcc/identity-bridge-client`](https://www.npmjs.com/package/@rankcc/identity-bridge-client) | Browsers, Node.js 22 or later, JavaScript apps, WeChat mini programs | [README](../packages/client/README.md) |
+| [`@rankcc/identity-bridge-server`](https://www.npmjs.com/package/@rankcc/identity-bridge-server) | Backends on Node.js 22.12 or later, Workers, Deno, Bun | [README](../packages/server/README.md) |
 
 ## Clients
 
@@ -21,7 +21,7 @@ expiry, then exchanges again; there is no background refresh
 ([details](../packages/client/README.md#how-it-works)). Supply a function that returns a fresh IdP token:
 
 ```ts
-import { createBridgeClient } from '@therank/identity-bridge-client'
+import { createBridgeClient } from '@rankcc/identity-bridge-client'
 
 const bridge = createBridgeClient({
     url: 'https://id.acme.example', // the bridge's issuer
@@ -103,8 +103,8 @@ through Casdoor's mini program code login ([idp-casdoor.md](idp-casdoor.md#wecha
 client secret:
 
 ```js
-const { createBridgeClient } = require('@therank/identity-bridge-client')
-const { casdoorMiniProgramIdpToken, wxRequestTransport } = require('@therank/identity-bridge-client/wechat')
+const { createBridgeClient } = require('@rankcc/identity-bridge-client')
+const { casdoorMiniProgramIdpToken, wxRequestTransport } = require('@rankcc/identity-bridge-client/wechat')
 
 const bridge = createBridgeClient({
     url: 'https://id.cn.acme.example',
@@ -146,7 +146,7 @@ the bridge's JWKS and takes the user from it.
 ### With the server SDK
 
 ```ts
-import { BridgeTokenError, createVerifier } from '@therank/identity-bridge-server'
+import { BridgeTokenError, createVerifier } from '@rankcc/identity-bridge-server'
 
 // One verifier, reused, so the bridge's keys stay cached
 const verifier = createVerifier({ issuer: 'https://id.acme.example', audience: 'acme' })
@@ -450,7 +450,7 @@ webhook sources that list it ([fan-out](api.md#fan-out)). The body is the event 
    [RFC 8935 §2.3](https://www.rfc-editor.org/rfc/rfc8935#section-2.3), as the [API](api.md#event-token) asks.
 
 ```ts
-import { BridgeTokenError, createVerifier, type BridgeEvent } from '@therank/identity-bridge-server'
+import { BridgeTokenError, createVerifier, type BridgeEvent } from '@rankcc/identity-bridge-server'
 
 const verifier = createVerifier({ issuer: 'https://id.acme.example', audience: 'acme' })
 
