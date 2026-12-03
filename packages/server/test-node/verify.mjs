@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { BridgeTokenError, createVerifier } from '@therank/identity-bridge-server'
+import { BridgeTokenError, createVerifier } from '@rankcc/identity-bridge-server'
 
 // Exactly what the build emits: it empties dist/ first, so nothing stale is packed
 assert.deepEqual(readdirSync(new URL('../dist', import.meta.url)).sort(), ['index.d.ts', 'index.js'])
