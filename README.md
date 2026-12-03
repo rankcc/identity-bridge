@@ -69,9 +69,9 @@ Clerk outside mainland China and Casdoor inside it.
 
 Pin a published `vX.Y.Z` tag for deployment. See the [changelog](CHANGELOG.md) for release notes.
 
-- [GitHub Releases](https://github.com/theRank/identity-bridge/releases) provides the Node (`server.mjs`) and
+- [GitHub Releases](https://github.com/rankcc/identity-bridge/releases) provides the Node (`server.mjs`) and
   ESA (`esa.js`) bundles with SHA-256 checksums. Workers builds use the tagged source.
-- `ghcr.io/therank/identity-bridge:X.Y.Z` supports `linux/amd64` and `linux/arm64`. The highest stable
+- `ghcr.io/rankcc/identity-bridge:X.Y.Z` supports `linux/amd64` and `linux/arm64`. The highest stable
   release also gets `X.Y` and `latest`.
 - Both npm packages use version `X.Y.Z`.
 

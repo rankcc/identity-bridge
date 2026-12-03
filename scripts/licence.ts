@@ -11,7 +11,7 @@ const LICENCE = /^licen[cs]e(\.(md|txt))?$/i
 const NOTICE = [
     '/*!',
     ' * identity-bridge',
-    ' * https://github.com/theRank/identity-bridge',
+    ' * https://github.com/rankcc/identity-bridge',
     ' * Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0',
     ' *',
     ' * This file also contains the packages below, each under its own licence.',

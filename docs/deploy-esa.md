@@ -13,15 +13,15 @@ plan keep its quotas until migration. See [ESA billing][esa-billing].
 
 ## Deploying
 
-Choose a [published release](https://github.com/theRank/identity-bridge/releases) and use its tag for both
+Choose a [published release](https://github.com/rankcc/identity-bridge/releases) and use its tag for both
 `esa.js` and the deploy script.
 
 ```sh
 TAG=vX.Y.Z  # Replace with the chosen release tag.
-git clone --depth 1 --branch "$TAG" https://github.com/theRank/identity-bridge.git
+git clone --depth 1 --branch "$TAG" https://github.com/rankcc/identity-bridge.git
 cd identity-bridge
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/esa.js"
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/$TAG/esa.js.sha256"
+curl -fsSLO "https://github.com/rankcc/identity-bridge/releases/download/$TAG/esa.js"
+curl -fsSLO "https://github.com/rankcc/identity-bridge/releases/download/$TAG/esa.js.sha256"
 sha256sum -c esa.js.sha256
 
 export ALIBABA_CLOUD_ACCESS_KEY_ID='your-access-key-id'
