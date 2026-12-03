@@ -7,11 +7,11 @@ each domain ([Cloudflare][cf-china], [China Network][cf-china-network]). For mai
 
 ## Pinning a release
 
-Choose a [published release](https://github.com/theRank/identity-bridge/releases) and build from its tag.
+Choose a [published release](https://github.com/rankcc/identity-bridge/releases) and build from its tag.
 
 ```sh
 TAG=vX.Y.Z  # Replace with the chosen release tag.
-git clone --depth 1 --branch "$TAG" https://github.com/theRank/identity-bridge.git
+git clone --depth 1 --branch "$TAG" https://github.com/rankcc/identity-bridge.git
 cd identity-bridge
 npm ci
 ```

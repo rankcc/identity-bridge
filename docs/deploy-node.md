@@ -6,7 +6,7 @@ reverse proxy. [Choosing a runtime](../README.md#choosing-a-runtime) compares th
 
 ## Artifacts
 
-Set `VERSION` to a [published release](https://github.com/theRank/identity-bridge/releases) number
+Set `VERSION` to a [published release](https://github.com/rankcc/identity-bridge/releases) number
 without its leading `v`. The examples use it for both the Git tag and the image tag.
 
 ```sh
@@ -15,9 +15,9 @@ export VERSION=X.Y.Z  # Replace with the chosen version number.
 
 | Artifact | What it is |
 |---|---|
-| `server.mjs` | A single file with its one dependency, jose, built in, attached to the [GitHub release](https://github.com/theRank/identity-bridge/releases) with its SHA-256. It runs with plain `node`, such as on the official `node:24-slim` image |
+| `server.mjs` | A single file with its one dependency, jose, built in, attached to the [GitHub release](https://github.com/rankcc/identity-bridge/releases) with its SHA-256. It runs with plain `node`, such as on the official `node:24-slim` image |
 | `Dockerfile` | The repository's image definition: `node:24-slim`, pinned by digest, with only `server.mjs` and `LICENSE`, running as the base image's `node` user, uid 1000 ([Node.js images][node-image-user]) |
-| `ghcr.io/therank/identity-bridge` | That image, built for `linux/amd64` and `linux/arm64`, tagged `X.Y.Z` for every release, plus `X.Y` and `latest` for the highest release that is not a prerelease |
+| `ghcr.io/rankcc/identity-bridge` | That image, built for `linux/amd64` and `linux/arm64`, tagged `X.Y.Z` for every release, plus `X.Y` and `latest` for the highest release that is not a prerelease |
 
 Pulling from `ghcr.io` can be slow or fail inside mainland China. There, mirror the image into a registry in
 the mainland, such as Alibaba Cloud Container Registry, or run the bundle on a `node:24-slim` image that a
@@ -29,8 +29,8 @@ hand; until then, a pull asks for credentials, and the `Dockerfile` or the bundl
 ### The bundle
 
 ```sh
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/v$VERSION/server.mjs"
-curl -fsSLO "https://github.com/theRank/identity-bridge/releases/download/v$VERSION/server.mjs.sha256"
+curl -fsSLO "https://github.com/rankcc/identity-bridge/releases/download/v$VERSION/server.mjs"
+curl -fsSLO "https://github.com/rankcc/identity-bridge/releases/download/v$VERSION/server.mjs.sha256"
 sha256sum -c server.mjs.sha256   # on macOS: shasum -a 256 -c server.mjs.sha256
 node server.mjs
 ```
@@ -41,7 +41,7 @@ lines.
 ### Building the image
 
 ```sh
-git clone --depth 1 --branch "v$VERSION" https://github.com/theRank/identity-bridge.git
+git clone --depth 1 --branch "v$VERSION" https://github.com/rankcc/identity-bridge.git
 docker build --build-arg VERSION="$VERSION" --tag "identity-bridge:$VERSION" identity-bridge
 ```
 
@@ -72,7 +72,7 @@ the secrets below there instead.
 
 ```sh
 docker run --detach --name identity-bridge --publish 127.0.0.1:8080:8080 \
-    --env-file bridge.env "ghcr.io/therank/identity-bridge:$VERSION"
+    --env-file bridge.env "ghcr.io/rankcc/identity-bridge:$VERSION"
 ```
 
 `--env-file` makes the values part of the container's configuration, and `docker inspect` shows them to anyone
@@ -86,7 +86,7 @@ drops a trailing newline:
 ```yaml
 services:
   identity-bridge:
-    image: "ghcr.io/therank/identity-bridge:${VERSION:?set VERSION to a release number}"
+    image: "ghcr.io/rankcc/identity-bridge:${VERSION:?set VERSION to a release number}"
     command: ["sh", "-c", "BRIDGE_CONFIG=\"$$(cat /run/secrets/bridge_config)\" SIGNING_KEYS=\"$$(cat /run/secrets/signing_keys)\" WEBHOOK_SECRET_CASDOOR_ACME=\"$$(cat /run/secrets/webhook_secret_casdoor_acme)\" exec node server.mjs"]
     ports: ["127.0.0.1:8080:8080"]
     stop_grace_period: 10s

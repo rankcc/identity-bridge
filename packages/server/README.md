@@ -1,6 +1,6 @@
 # @therank/identity-bridge-server
 
-Server SDK for [identity-bridge](https://github.com/theRank/identity-bridge). It verifies, in your product's
+Server SDK for [identity-bridge](https://github.com/rankcc/identity-bridge). It verifies, in your product's
 backend, the bridge access tokens your clients send and the user lifecycle events the bridge delivers.
 Clients get the tokens with
 [`@therank/identity-bridge-client`](https://www.npmjs.com/package/@therank/identity-bridge-client).
@@ -70,7 +70,7 @@ async function events(request: Request): Promise<Response> {
 In `applyOnce`, record the `jti` and apply the change in one transaction so concurrent deliveries cannot
 apply it twice. Return `202` once committed. The bridge accepts any `2xx` and reports other statuses as
 delivery failures to the IdP. Events can arrive out of order or after the user's first request. See the
-[event handling example](https://github.com/theRank/identity-bridge/blob/main/docs/integrate.md#consuming-events)
+[event handling example](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#consuming-events)
 for deduplication and deletion handling.
 
 ## API
@@ -113,7 +113,7 @@ keeps an event, which never expires, from being accepted as an access token.
 | `phoneNumber` | `string?` | E.164, present only when the identity provider verified it. |
 | `name` | `string?` | Display name. |
 | `picture` | `string?` | Avatar URL. |
-| `updatedAt` | `number?` | When the identity provider's state of this profile was current, in whole seconds since the epoch. Present when the deployment maps a time for the identity provider. Keep the profile with the latest `updatedAt` across access tokens and events ([integrate.md](https://github.com/theRank/identity-bridge/blob/main/docs/integrate.md#data-rules)); not meant for display. |
+| `updatedAt` | `number?` | When the identity provider's state of this profile was current, in whole seconds since the epoch. Present when the deployment maps a time for the identity provider. Keep the profile with the latest `updatedAt` across access tokens and events ([integrate.md](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#data-rules)); not meant for display. |
 | `region` | `string?` | The bridge deployment's region label, such as `us`, when it has one. |
 | `expiresAt` | `number` | When the token expires, in seconds since the epoch. |
 

@@ -19,7 +19,7 @@ permissions:
 jobs:
   e2e:
     name: e2e (${{ matrix.casdoor }})
-    if: github.event_name != 'schedule' || github.repository == 'theRank/identity-bridge'
+    if: github.event_name != 'schedule' || github.repository == 'rankcc/identity-bridge'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

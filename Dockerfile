@@ -18,7 +18,7 @@ RUN npm run build:node
 FROM node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
 ARG VERSION=dev
 ARG REVISION=
-LABEL org.opencontainers.image.source="https://github.com/theRank/identity-bridge" \
+LABEL org.opencontainers.image.source="https://github.com/rankcc/identity-bridge" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.licenses="Apache-2.0"

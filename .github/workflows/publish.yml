@@ -18,7 +18,7 @@ permissions:
 jobs:
   check:
     name: check
-    if: github.repository == 'theRank/identity-bridge'
+    if: github.repository == 'rankcc/identity-bridge'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -55,7 +55,7 @@ jobs:
   publish:
     name: publish
     needs: check
-    if: github.repository == 'theRank/identity-bridge'
+    if: github.repository == 'rankcc/identity-bridge'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm

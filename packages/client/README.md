@@ -1,6 +1,6 @@
 # @therank/identity-bridge-client
 
-Client SDK for [identity-bridge](https://github.com/theRank/identity-bridge). It exchanges your identity
+Client SDK for [identity-bridge](https://github.com/rankcc/identity-bridge). It exchanges your identity
 provider's token for a bridge access token and caches it in memory. `getToken()` refreshes it when needed;
 there is no background refresh. Your backend verifies the bridge token, for example with
 [`@therank/identity-bridge-server`](https://www.npmjs.com/package/@therank/identity-bridge-server).

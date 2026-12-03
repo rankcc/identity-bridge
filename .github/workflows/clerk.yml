@@ -20,8 +20,8 @@ jobs:
   e2e:
     # The development-instance secret is unavailable to forks and Dependabot.
     if: >-
-      (github.event_name != 'pull_request' && github.repository == 'theRank/identity-bridge') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'theRank/identity-bridge' && github.actor != 'dependabot[bot]')
+      (github.event_name != 'pull_request' && github.repository == 'rankcc/identity-bridge') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'rankcc/identity-bridge' && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

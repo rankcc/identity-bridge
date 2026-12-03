@@ -4,7 +4,7 @@
     "license": "Apache-2.0",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/theRank/identity-bridge.git"
+        "url": "git+https://github.com/rankcc/identity-bridge.git"
     },
     "private": true,
     "type": "module",
