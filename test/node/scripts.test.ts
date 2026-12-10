@@ -156,7 +156,8 @@ describe('smoke script', () => {
 
     // A deployment may sign with either algorithm, and holds keys of both while it changes from one to the other
     it.each([
-        ['only a P-384 key', ['P-384']],
+        // What every deployment had before the algorithm could change. The dev-env values cover P-384 alone.
+        ['only a P-256 key', ['P-256']],
         ['a P-384 key and a retired P-256 key', ['P-384', 'P-256']],
         ['a P-256 key and a retired P-384 key', ['P-256', 'P-384']],
     ] as const)('passes against a bridge with %s', async (_, [curve, ...retired]) => {

@@ -191,9 +191,14 @@ console.log(JSON.stringify({ active: { kty, crv, x, y, d } }))
 ' > signing-keys.json
 ```
 
-Use P-384 for a new deployment. Write `"P-256"` in the command only when something that verifies the
-deployment's tokens accepts ES256 alone, such as a server SDK older than 0.0.8 or a verifier written before
-ES384 was allowed.
+Use P-384 for a new deployment, unless one of these holds. Then write `"P-256"` in the command:
+
+- something that verifies the deployment's tokens accepts ES256 alone, such as a server SDK older than 0.0.8
+  or a verifier written before ES384 was allowed;
+- the bridge itself is older than 0.0.8. It refuses the key when it loads, with the reason
+  `SIGNING_KEYS.active: must use curve P-256`;
+- the platform's WebCrypto lacks the curve. The load then fails with the reason
+  `SIGNING_KEYS.active: this runtime cannot use P-384 keys`.
 
 Keep the file out of version control and out of images, and delete it once the deployment holds the keys. A
 rotation needs only the public keys, which the bridge publishes.
@@ -210,6 +215,7 @@ rotation needs only the public keys, which the bridge publishes.
    import { writeFileSync } from "node:fs"
    const { keys } = await (await fetch(`${process.argv[1]}/.well-known/jwks.json`)).json()
    const namedCurve = process.argv[2] ?? keys[0].crv
+   if (!["P-256", "P-384"].includes(namedCurve)) throw new Error("the curve must be P-256 or P-384")
    const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve }, true, ["sign", "verify"])
    const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", privateKey)
    const retired = keys.map((key) => ({ kty: key.kty, crv: key.crv, x: key.x, y: key.y }))
@@ -233,7 +239,7 @@ If an HTTP cache sits between verifiers and the bridge, it may serve the previou
 ### Changing the algorithm
 
 A deployment changes from ES256 to ES384 by rotating to a key on P-384: the steps above, with `P-384` after
-the URL in step 1. Two things must be true before step 2, because from that step on every new token is
+the URL in step 1. Three things must be true before step 2, because from that step on every new token is
 signed with ES384:
 
 - **Every verifier of the deployment's tokens and events accepts ES384**, in what is deployed, not only in
@@ -243,15 +249,22 @@ signed with ES384:
   out and its events are refused.
 - **The deployment runs 0.0.8 or later.** An older bridge refuses a P-384 key when it loads, and answers
   `503`.
+- **The smoke test is the one of 0.0.8 or later.** An older `scripts/smoke.ts` asks for an ES256 key in the
+  JWKS, and reports a healthy deployment as failed once step 3 leaves only the P-384 key.
 
-Keep the value `SIGNING_KEYS` had before step 2 until step 3 is done. Putting it back is the way out: tokens
-signed in between stop verifying, which costs each client one new exchange. After step 3 the old private key
-is gone on purpose, and going back means rotating again, to a new P-256 key.
+**Going back after step 2** is another rotation, not a restore: run step 1 again with `P-256` after the URL
+and deploy its `signing-keys.next.json`. The new P-256 key signs from then on, and the P-384 key stays
+published in `retired`, so the tokens and events signed with it keep verifying. Do not put the previous
+`SIGNING_KEYS` value back instead. That would take the P-384 key out of the JWKS at once: clients keep
+presenting the ES384 tokens they hold until those are about to expire, up to `tokenTtlSeconds`, and products
+would reject them all; an event a product has queued would never verify.
 
-If `/healthz` answers `503` after step 2 and the log's reason is `this runtime cannot use P-384 keys`, the
-platform's WebCrypto lacks the curve. Put the previous value back; the keys are not at fault.
+One case is different. If `/healthz` answers `503` right after step 2 and the log's reason ends with
+`this runtime cannot use P-384 keys`, the platform's WebCrypto lacks the curve and the bridge never loaded
+the key, so nothing was signed with it. Put the previous value back: the keys are not at fault. For this
+case, keep the value `SIGNING_KEYS` had before step 2 until `/healthz` answers `200`.
 
-The same steps with `P-256` change a deployment back to ES256.
+The same steps with `P-256` change a deployment from ES384 to ES256.
 
 ## Webhook secrets
 
