@@ -13,7 +13,13 @@ breaking change to the [wire contract](docs/api.md) is a new major version of al
   with the precise reason as a log code.
 - Phone numbers an IdP stores as a national number and a region, as Casdoor does, joined into E.164 through the
   `phoneRegion` claim mapping, in access tokens and `user-created` events.
-- Access tokens following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with ES256 only.
+- Access tokens following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with ES256 or ES384.
+- **Breaking for verifiers:** the signing key decides the algorithm. `SIGNING_KEYS` takes keys on P-256, which
+  sign ES256 as before, and on P-384, which sign ES384; `active` and `retired` may be on different curves, and
+  the JWKS publishes each key with its own `alg`. A deployment changes algorithm by rotating to a key on the
+  other curve. Nothing changes for a deployment until it does, but every verifier of its tokens and events
+  must accept ES384 first, and must require the header's `alg` to be that of the key `kid` names
+  ([signing algorithm](docs/api.md#signing-algorithm)).
 - User ids derived as UUIDv5 of the IdP issuer and subject, or taken from an administrator-set override.
 - `GET /.well-known/jwks.json`, with retired keys for rotation.
 - `GET /healthz`, with a WebCrypto self-test.
@@ -50,7 +56,8 @@ breaking change to the [wire contract](docs/api.md) is a new major version of al
 - `@rankcc/identity-bridge-client`: exchange, in-memory cache, refresh and retries, with a WeChat mini program
   entry point for Casdoor's mini program login.
 - `@rankcc/identity-bridge-server`: verification of access tokens and events, every check fixed, with each
-  profile's `updatedAt`.
+  profile's `updatedAt`. It accepts ES256 and ES384, whichever the deployment's key says, so a product on it
+  needs only the upgrade before its deployment changes algorithm.
 - Both published as `@therank/identity-bridge-client` and `@therank/identity-bridge-server` up to 0.0.6; those
   names are deprecated.
 
