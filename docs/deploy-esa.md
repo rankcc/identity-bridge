@@ -94,7 +94,7 @@ The variables file holds one `NAME=value` per line, as `node scripts/dev-env.ts`
 
 ```text
 BRIDGE_CONFIG={"issuer":"https://id.cn.acme.example",...}
-SIGNING_KEYS={"active":{"kty":"EC","crv":"P-256","x":"...","y":"...","d":"..."}}
+SIGNING_KEYS={"active":{"kty":"EC","crv":"P-384","x":"...","y":"...","d":"..."}}
 WEBHOOK_SECRET_CASDOOR_ACME=...
 ```
 

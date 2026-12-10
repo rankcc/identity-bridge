@@ -170,10 +170,13 @@ full API.
 
 ### Other languages
 
-Use a JWT library that supports ES256 and a JWKS, and check, for an access token
+Use a JWT library that supports ES256, ES384 and a JWKS, and check, for an access token
 ([rules](api.md#access-token)):
 
-- `alg` is `ES256`, and the signature verifies with the JWKS key whose `kid` the header names;
+- the signature verifies with the JWKS key whose `kid` the header names;
+- `alg` is `ES256` or `ES384`, and is the `alg` of that key. A deployment signs with one of the two and may
+  change to the other, so a verifier that accepts only one stops working on that day
+  ([signing algorithm](api.md#signing-algorithm));
 - `typ` is `at+jwt` or `application/at+jwt`;
 - `iss` is the bridge's issuer and `aud` the product's id;
 - `exp` is present and in the future, allowing at most 60 seconds of clock skew;
@@ -193,6 +196,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -207,6 +211,24 @@ import (
 
 var userID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// The curve of a key decides its algorithm. A deployment signs with one and may change to the other.
+var curves = map[string]struct {
+	alg    string
+	curve  elliptic.Curve
+	size   int // bytes of a coordinate, and of each half of a signature
+	digest func([]byte) []byte
+}{
+	"P-256": {"ES256", elliptic.P256(), 32, func(b []byte) []byte { d := sha256.Sum256(b); return d[:] }},
+	"P-384": {"ES384", elliptic.P384(), 48, func(b []byte) []byte { d := sha512.Sum384(b); return d[:] }},
+}
+
+type signingKey struct {
+	alg    string
+	public *ecdsa.PublicKey
+	size   int
+	digest func([]byte) []byte
+}
+
 // Verifier checks the bridge's access tokens and event tokens for one product.
 type Verifier struct {
 	Issuer   string // the bridge's issuer, such as https://id.acme.example
@@ -214,7 +236,7 @@ type Verifier struct {
 	JWKSURL  string // default: Issuer + "/.well-known/jwks.json"
 
 	mu      sync.Mutex
-	keys    map[string]*ecdsa.PublicKey
+	keys    map[string]signingKey
 	fetched time.Time
 }
 
@@ -265,20 +287,23 @@ func (v *Verifier) verify(token, typ string) (*Claims, error) {
 		return nil, err
 	}
 	// Both kinds are signed with the same key: typ keeps an event from passing as an access token
-	if header.Alg != "ES256" || strings.TrimPrefix(strings.ToLower(header.Typ), "application/") != typ {
-		return nil, errors.New("wrong algorithm or type")
+	if strings.TrimPrefix(strings.ToLower(header.Typ), "application/") != typ {
+		return nil, errors.New("wrong type")
 	}
 	key, err := v.key(header.Kid)
 	if err != nil {
 		return nil, err
 	}
+	// The algorithm is the key's. A header may not choose another one for it.
+	if header.Alg != key.alg {
+		return nil, errors.New("wrong algorithm")
+	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(signature) != 64 {
+	if err != nil || len(signature) != 2*key.size {
 		return nil, errors.New("malformed signature")
 	}
-	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	r, s := new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:])
-	if !ecdsa.Verify(key, digest[:], r, s) {
+	r, s := new(big.Int).SetBytes(signature[:key.size]), new(big.Int).SetBytes(signature[key.size:])
+	if !ecdsa.Verify(key.public, key.digest([]byte(parts[0]+"."+parts[1])), r, s) {
 		return nil, errors.New("bad signature")
 	}
 	var claims Claims
@@ -292,7 +317,7 @@ func (v *Verifier) verify(token, typ string) (*Claims, error) {
 }
 
 // Refresh known keys after five minutes so the verifier picks up removals during rotation.
-func (v *Verifier) key(kid string) (*ecdsa.PublicKey, error) {
+func (v *Verifier) key(kid string) (signingKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	age := time.Since(v.fetched)
@@ -300,7 +325,7 @@ func (v *Verifier) key(kid string) (*ecdsa.PublicKey, error) {
 		return key, nil
 	}
 	if age < 30*time.Second {
-		return nil, errors.New("unknown key")
+		return signingKey{}, errors.New("unknown key")
 	}
 	url := v.JWKSURL
 	if url == "" {
@@ -309,35 +334,36 @@ func (v *Verifier) key(kid string) (*ecdsa.PublicKey, error) {
 	client := http.Client{Timeout: 5 * time.Second}
 	response, err := client.Get(url)
 	if err != nil {
-		return nil, err
+		return signingKey{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("JWKS answered %d", response.StatusCode)
+		return signingKey{}, fmt.Errorf("JWKS answered %d", response.StatusCode)
 	}
 	var set struct {
-		Keys []struct{ Kty, Crv, X, Y, Kid string }
+		Keys []struct{ Kty, Crv, X, Y, Kid, Alg string }
 	}
 	if err := json.NewDecoder(response.Body).Decode(&set); err != nil {
-		return nil, err
+		return signingKey{}, err
 	}
-	keys := map[string]*ecdsa.PublicKey{}
+	keys := map[string]signingKey{}
 	for _, jwk := range set.Keys {
+		spec, known := curves[jwk.Crv]
 		x, errX := base64.RawURLEncoding.DecodeString(jwk.X)
 		y, errY := base64.RawURLEncoding.DecodeString(jwk.Y)
-		if jwk.Kty != "EC" || jwk.Crv != "P-256" || errX != nil || errY != nil || len(x) != 32 || len(y) != 32 {
+		if !known || jwk.Kty != "EC" || jwk.Alg != spec.alg || errX != nil || errY != nil || len(x) != spec.size || len(y) != spec.size {
 			continue
 		}
-		key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		public, err := ecdsa.ParseUncompressedPublicKey(spec.curve, append(append([]byte{4}, x...), y...))
 		if err == nil {
-			keys[jwk.Kid] = key
+			keys[jwk.Kid] = signingKey{spec.alg, public, spec.size, spec.digest}
 		}
 	}
 	v.keys, v.fetched = keys, time.Now()
 	if key, ok := keys[kid]; ok {
 		return key, nil
 	}
-	return nil, errors.New("unknown key")
+	return signingKey{}, errors.New("unknown key")
 }
 
 func decodeSegment(segment string, into any) error {
@@ -377,7 +403,7 @@ func unauthorized(w http.ResponseWriter) {
 #### Python
 
 Install [PyJWT with its cryptography dependency](https://pyjwt.readthedocs.io/en/stable/installation.html)
-with `pip install "PyJWT[crypto]>=2.9"`.
+with `pip install "PyJWT[crypto]>=2.9"`. The code below was run with PyJWT 2.9.0 and 2.15.1.
 
 ```python
 import re
@@ -398,10 +424,13 @@ def _verify(token: str, typ: str, required: list[str]) -> dict:
     if header_typ.removeprefix("application/") != typ:
         raise jwt.InvalidTokenError("wrong token type")
     key = jwks.get_signing_key_from_jwt(token)
+    # The algorithm is the key's: the bridge publishes it with each key, and a header may not choose another
+    if key.algorithm_name not in ("ES256", "ES384"):
+        raise jwt.InvalidTokenError("not a bridge signing key")
     claims = jwt.decode(
         token,
         key,
-        algorithms=["ES256"],
+        algorithms=[key.algorithm_name],
         issuer=ISSUER,
         audience=AUDIENCE,
         leeway=60,
