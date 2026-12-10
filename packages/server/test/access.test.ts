@@ -163,7 +163,7 @@ describe('verifyAccessToken', () => {
             expect(await reason(verifier.verifyAccessToken(await make(await real.accessToken())))).toBe('malformed')
         })
 
-        it.each(['HS256', 'RS256', 'ES384', 'none'])('rejects alg %s as wrong_algorithm', async (alg) => {
+        it.each(['HS256', 'RS256', 'PS256', 'ES512', 'EdDSA', 'ML-DSA-65', 'none'])('rejects alg %s as wrong_algorithm', async (alg) => {
             const { real, verifier } = setup()
             const claims = decodeJwt(await real.accessToken())
             const token = unsignedToken({ alg, typ: 'at+jwt', kid: keys.bridge.kid }, claims, 'c2lnbmF0dXJl')

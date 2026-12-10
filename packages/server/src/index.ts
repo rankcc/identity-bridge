@@ -99,6 +99,12 @@ const EVENT_TYPES = new Map<string, BridgeEventType>([
     ['urn:identity-bridge:event:user-deleted', 'user-deleted'],
 ])
 
+// A deployment's signing key decides which of these it signs with, and its JWKS may hold keys of both during a
+// change. jose picks the key by kid and takes only one whose curve belongs to the header's alg, so a token
+// cannot name one key and another key's algorithm. There is no option to narrow this: a product that pinned
+// one algorithm would lock itself out when its deployment changes keys.
+const ALGORITHMS = ['ES256', 'ES384']
+
 // Never quotes the response
 class JwksFetchError extends Error {
     override name = 'JwksFetchError'
@@ -128,7 +134,7 @@ export function createVerifier(options: VerifierOptions): Verifier {
     async function verify(token: unknown, typ: string, requiredClaims: string[]): Promise<JWTPayload> {
         if (typeof token !== 'string' || token === '') throw new BridgeTokenError('missing')
         try {
-            const { payload } = await jwtVerify(token, jwks, { algorithms: ['ES256'], issuer, audience, typ, requiredClaims, clockTolerance: clockToleranceSeconds })
+            const { payload } = await jwtVerify(token, jwks, { algorithms: ALGORITHMS, issuer, audience, typ, requiredClaims, clockTolerance: clockToleranceSeconds })
             return payload
         } catch (error) {
             const reason = failureReason(error, () => jwks.jwks() !== undefined)
