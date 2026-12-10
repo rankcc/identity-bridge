@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     const issuer = clerkIssuer()
     process.stdout.write(`Clerk ${issuer}\n`)
 
-    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify'])
     const { kty, crv, x, y, d } = await crypto.subtle.exportKey('jwk', pair.privateKey)
     const config = {
         issuer: BRIDGE_ISSUER,
@@ -176,7 +176,7 @@ async function main(): Promise<void> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc
         expect(response.status === 200, `the exchange is ${response.status} ${JSON.stringify(answer)}`)
-        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: PRODUCT, typ: 'at+jwt', algorithms: ['ES256'] })
+        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: PRODUCT, typ: 'at+jwt', algorithms: ['ES256', 'ES384'] })
         return payload
     }
 

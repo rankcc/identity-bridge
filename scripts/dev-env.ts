@@ -21,7 +21,7 @@ const config = {
     },
 }
 
-const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify'])
 const { kty, crv, x, y, d } = await crypto.subtle.exportKey('jwk', pair.privateKey)
 
 const values = {
