@@ -84,6 +84,7 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
 
     // Retired keys are imported too, so that a broken one fails the load rather than being published
     const publicKey = await importKey({ kty, crv, x, y }, expected)
+    if (publicKey === UNSUPPORTED) throw new KeyError(member, unsupported(crv))
     if (publicKey === undefined) throw new KeyError(member, `not a valid ${crv} key`)
     return { jwk: { kty, crv, x, y, kid: thumbprint, alg: expected, use: 'sig' }, publicKey, secret }
 }
@@ -93,15 +94,17 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
 async function importPrivateKey({ jwk, publicKey, secret }: CheckedKey, member: string): Promise<CryptoKey> {
     const { kty, crv, x, y, alg } = jwk
     const privateKey = await importKey({ kty, crv, x, y, ...secret }, alg)
+    if (privateKey === UNSUPPORTED) throw new KeyError(member, unsupported(crv))
     if (privateKey === undefined) throw new KeyError(member, `not a valid ${crv} key`)
     const matches = await roundTrip(privateKey, publicKey, CURVES[crv].hash)
-    if (matches === undefined) throw new KeyError(member, `not a valid ${crv} key`)
+    if (matches === undefined) throw new KeyError(member, unsupported(crv))
     if (!matches) throw new KeyError(member, 'private key does not match x and y')
     return privateKey
 }
 
-// undefined when the runtime cannot sign or verify with the keys at all, as one without the key's curve. This
-// is what proves a deployment's own algorithm: the health self-test only covers ES256.
+// undefined when the runtime cannot sign or verify with the keys at all: both imported, so the keys are sound
+// and it is the runtime that lacks the curve or its hash. This is what proves a deployment's own algorithm:
+// the health self-test only covers ES256.
 async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey, hash: string): Promise<boolean | undefined> {
     const ecdsa = { name: 'ECDSA', hash }
     try {
@@ -112,10 +115,22 @@ async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey, hash: stri
     }
 }
 
-// The error, whose text may quote the key, is dropped
-async function importKey(jwk: JWK, alg: SigningAlgorithm): Promise<CryptoKey | undefined> {
-    const key = await importJWK(jwk, alg).catch(() => undefined)
-    return key instanceof CryptoKey ? key : undefined
+const UNSUPPORTED = Symbol('unsupported')
+
+// Said apart from "not a valid key": an operator told the key is bad would only generate another one
+function unsupported(crv: SigningCurve): string {
+    return `this runtime cannot use ${crv} keys`
+}
+
+// The error, whose text may quote the key, is dropped. Only its name is read, which WebCrypto fixes:
+// NotSupportedError is the runtime lacking the algorithm or the curve, anything else is the key's fault.
+async function importKey(jwk: JWK, alg: SigningAlgorithm): Promise<CryptoKey | typeof UNSUPPORTED | undefined> {
+    try {
+        const key = await importJWK(jwk, alg)
+        return key instanceof CryptoKey ? key : undefined
+    } catch (error) {
+        return error instanceof Error && error.name === 'NotSupportedError' ? UNSUPPORTED : undefined
+    }
 }
 
 // Own keys only: "constructor" and "__proto__" are not curves

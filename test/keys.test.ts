@@ -417,17 +417,47 @@ describe('importSigningKeys faults', () => {
         ])
     })
 
-    it('names the curve when a P-384 key cannot be used, as on a runtime without the curve', async () => {
-        const secret = await bridgeSigningKeys(0, 'P-384')
-        vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
-        const error = await rejection(secret.json)
-        expect(error.message).toBe('SIGNING_KEYS.active: not a valid P-384 key')
-        for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+    // A runtime without a curve is not a bad key: an operator told "not a valid key" would generate another
+    // one, and another, to no effect
+    describe.each(['P-256', 'P-384'] as const)('on a runtime that cannot use %s', (curve) => {
+        const unsupported = (secret: { active: JsonWebKey }) => new DOMException(`no ${curve} here, key ${secret.active.d}`, 'NotSupportedError')
+
+        it('says so when the import of the key is not supported', async () => {
+            const secret = await bridgeSigningKeys(1, curve)
+            vi.spyOn(subtle, 'importKey').mockRejectedValue(unsupported(secret))
+            const error = await rejection(secret.json)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            expect(error.cause).toBeUndefined()
+            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+        })
+
+        it('says so for a retired key too', async () => {
+            const secret = await bridgeSigningKeys(1, curve === 'P-256' ? 'P-384' : 'P-256', curve)
+            const importKey = subtle.importKey.bind(subtle)
+            vi.spyOn(subtle, 'importKey').mockImplementation(((format: any, keyData: any, ...rest: any[]) =>
+                keyData.crv === curve ? Promise.reject(unsupported(secret)) : (importKey as any)(format, keyData, ...rest)) as typeof subtle.importKey)
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.retired[0]: this runtime cannot use ${curve} keys`)
+        })
+
+        it('says so when the key imports but cannot sign', async () => {
+            const secret = await bridgeSigningKeys(0, curve)
+            vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
+            const error = await rejection(secret.json)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+        })
+
+        it('says so when the key signs but its signature cannot be verified at all', async () => {
+            const secret = await bridgeSigningKeys(0, curve)
+            vi.spyOn(subtle, 'verify').mockRejectedValue(new Error('no verify'))
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+        })
     })
 
-    it('turns a failure to sign the key check into a fixed KeyError', async () => {
+    // Any other import failure is the key's: its error is dropped, since it may quote the key
+    it('still calls a key the runtime refuses for another reason not valid', async () => {
         const secret = await bridgeSigningKeys()
-        vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
+        vi.spyOn(subtle, 'importKey').mockRejectedValue(new DOMException(`bad key ${secret.active.d}`, 'DataError'))
         const error = await rejection(secret.json)
         expect(error.message).toBe('SIGNING_KEYS.active: not a valid P-256 key')
         for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)

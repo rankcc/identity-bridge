@@ -95,6 +95,21 @@ describe('Node entry', () => {
         await expectServing(viaFetch(origin), kid)
     })
 
+    // The health self-test stays ES256; loading the key is what proves this runtime can use it
+    it('serves a deployment whose signing key is on P-384, beside a retired P-256 key', async () => {
+        const p384 = await bridgeSigningKeys(1, 'P-384', 'P-256')
+        const p384Kid = await calculateJwkThumbprint({ kty: p384.active.kty!, crv: p384.active.crv!, x: p384.active.x!, y: p384.active.y! })
+        const { origin } = await serve({ ...ENV, SIGNING_KEYS: p384.json })
+
+        const health = await fetch(`${origin}/healthz`)
+        expect(health.status).toBe(200)
+        const { keys: published } = (await (await fetch(`${origin}/.well-known/jwks.json`)).json()) as { keys: Record<string, unknown>[] }
+        expect(published.map(({ kid, crv, alg }) => ({ kid, crv, alg }))).toEqual([
+            { kid: p384Kid, crv: 'P-384', alg: 'ES384' },
+            expect.objectContaining({ crv: 'P-256', alg: 'ES256' }),
+        ])
+    })
+
     // The IdP key sets are cached by the parsed configuration, so a second load would fetch them again
     it('loads the runtime once', async () => {
         const pair = await rsaKeyPair()
