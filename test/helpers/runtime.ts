@@ -37,12 +37,12 @@ export async function expectFailureMode(send: Send): Promise<void> {
 }
 
 // The answers of a runtime that loaded, as far as they show without an IdP
-export async function expectServing(send: Send, kid: string): Promise<void> {
+export async function expectServing(send: Send, kid: string, alg: 'ES256' | 'ES384' = 'ES256'): Promise<void> {
     const health = await send('/healthz')
     expect(health.status).toBe(200)
     expect(await health.json()).toEqual({ status: 'ok' })
 
     const jwks = await send('/.well-known/jwks.json')
     expect(jwks.status).toBe(200)
-    expect(await jwks.json()).toEqual({ keys: [expect.objectContaining({ kid, alg: 'ES256' })] })
+    expect(await jwks.json()).toEqual({ keys: [expect.objectContaining({ kid, alg })] })
 }

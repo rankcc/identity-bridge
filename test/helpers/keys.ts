@@ -29,12 +29,15 @@ const RSA: Record<RsaAlgorithm, { name: string; hash: string }> = {
 
 const CURVES: Record<EcAlgorithm, string> = { ES256: 'P-256', ES384: 'P-384' }
 
-// An active EC P-256 private JWK and `retired` public ones, members limited to what the secret holds
-export async function bridgeSigningKeys(retired = 0): Promise<BridgeKeys> {
-    const active = await exportJwk((await generate({ name: 'ECDSA', namedCurve: 'P-256' }, true)).privateKey, EC_PRIVATE)
+export type BridgeCurve = 'P-256' | 'P-384'
+
+// An active EC private JWK and `retired` public ones, members limited to what the secret holds. The retired
+// keys may sit on another curve than the active one, as they do while a deployment changes its algorithm.
+export async function bridgeSigningKeys(retired = 0, curve: BridgeCurve = 'P-256', retiredCurve: BridgeCurve = curve): Promise<BridgeKeys> {
+    const active = await exportJwk((await generate({ name: 'ECDSA', namedCurve: curve }, true)).privateKey, EC_PRIVATE)
     const old = await Promise.all(
         Array.from({ length: retired }, async () =>
-            exportJwk((await generate({ name: 'ECDSA', namedCurve: 'P-256' }, false)).publicKey, EC_PUBLIC),
+            exportJwk((await generate({ name: 'ECDSA', namedCurve: retiredCurve }, false)).publicKey, EC_PUBLIC),
         ),
     )
     return { json: JSON.stringify({ active, retired: old }), active, retired: old }

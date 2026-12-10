@@ -5,7 +5,7 @@ import { resetJwksCache } from '../src/idp/jwks'
 import worker, { type Env } from '../src/runtimes/workers'
 import { fakeFetch } from './helpers/fetch'
 import { clerkClaims, signToken } from './helpers/idp'
-import { idpJwks, rsaKeyPair } from './helpers/keys'
+import { bridgeSigningKeys, idpJwks, rsaKeyPair } from './helpers/keys'
 import { expectFailureMode, expectServing, FORM, type Send } from './helpers/runtime'
 import { runsOf, unquotedPrivateKey } from './helpers/secrets'
 import { CLERK_SECRET, resignClerk } from './helpers/webhooks'
@@ -61,6 +61,15 @@ describe('Workers entry', () => {
         captureLogs()
 
         await expectServing(viaSelf, kid)
+    })
+
+    // The health self-test stays ES256; loading the key is what proves the runtime can use it
+    it('serves a deployment whose signing key is on P-384', async () => {
+        captureLogs()
+        const p384 = await bridgeSigningKeys(0, 'P-384')
+        const p384Kid = await calculateJwkThumbprint({ kty: p384.active.kty!, crv: p384.active.crv!, x: p384.active.x!, y: p384.active.y! })
+
+        await expectServing(viaHandler({ ...bindings, SIGNING_KEYS: p384.json }), p384Kid, 'ES384')
     })
 
     // As wrangler gives a JSON value under vars

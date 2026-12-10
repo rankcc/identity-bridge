@@ -42,7 +42,7 @@ async function setup(config: Config = parseConfig(clerkConfigJson)): Promise<{ k
 }
 
 async function verify(token: string, keys: SigningKeys, options: JWTVerifyOptions) {
-    return jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256'], currentDate: new Date(NOW * 1000), ...options })
+    return jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: [keys.alg], currentDate: new Date(NOW * 1000), ...options })
 }
 
 // Each would pass jose's own check, which only asks for a finite number, or fail it with jose's message
@@ -226,5 +226,34 @@ describe('mintEventToken', () => {
         expect(error).toBeInstanceOf(TypeError)
         expect((error as TypeError).message).toBe('nowSec must be an integer')
         expect(() => mintEventToken(keys, config, 'acme', event, nowSec as number).catch(() => undefined)).not.toThrow()
+    })
+})
+
+// The algorithm comes from the active key and from nothing else
+describe('tokens of a P-384 key', () => {
+    async function setupP384(): Promise<{ keys: SigningKeys; config: Config }> {
+        // A retired P-256 key is in the set, as in the middle of a change of algorithm
+        return { keys: await importSigningKeys((await bridgeSigningKeys(1, 'P-384', 'P-256')).json), config: parseConfig(clerkConfigJson) }
+    }
+    const signatureBytes = (token: string) => atob(token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')).length
+
+    it('signs an access token with ES384, otherwise unchanged', async () => {
+        const { keys, config } = await setupP384()
+        const token = await mintAccessToken(keys, config, 'acme', { userId: USER, idpId: 'clerk-acme', profile: PROFILE }, NOW, JTI)
+        expect(decodeProtectedHeader(token)).toStrictEqual({ alg: 'ES384', typ: 'at+jwt', kid: keys.kid })
+        expect(signatureBytes(token)).toBe(96)
+        const { payload } = await verify(token, keys, { typ: 'at+jwt' })
+        expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
+        // A verifier that accepts only the old algorithm refuses it, which is why verifiers change first
+        await expect(jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256'] })).rejects.toThrow()
+    })
+
+    it('signs an event with ES384', async () => {
+        const { keys, config } = await setupP384()
+        const event = { jti: JTI, txn: 'txn-1', userId: USER, type: 'user-updated' as EventType, profile: PROFILE }
+        const token = await mintEventToken(keys, config, 'acme', event, NOW)
+        expect(decodeProtectedHeader(token)).toStrictEqual({ alg: 'ES384', typ: 'secevent+jwt', kid: keys.kid })
+        expect(signatureBytes(token)).toBe(96)
+        await verify(token, keys, { typ: 'secevent+jwt' })
     })
 })

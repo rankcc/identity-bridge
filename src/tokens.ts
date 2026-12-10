@@ -27,7 +27,7 @@ export async function mintAccessToken(
     const claims: JWTPayload = { iss: config.issuer, sub: identity.userId, aud: productId, client_id: productId, jti, idp: identity.idpId }
     if (config.region !== undefined) claims.region = config.region
     return new SignJWT({ ...claims, ...profileClaims(identity.profile) })
-        .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid: keys.kid })
+        .setProtectedHeader({ alg: keys.alg, typ: 'at+jwt', kid: keys.kid })
         .setIssuedAt(nowSec)
         .setExpirationTime(nowSec + config.tokenTtlSeconds)
         .sign(keys.privateKey)
@@ -45,7 +45,7 @@ export async function mintEventToken(keys: SigningKeys, config: Config, productI
         sub: event.userId,
         events: { [`urn:identity-bridge:event:${event.type}`]: payload },
     })
-        .setProtectedHeader({ alg: 'ES256', typ: 'secevent+jwt', kid: keys.kid })
+        .setProtectedHeader({ alg: keys.alg, typ: 'secevent+jwt', kid: keys.kid })
         .setIssuedAt(nowSec)
         .sign(keys.privateKey)
 }
