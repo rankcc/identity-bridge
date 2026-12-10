@@ -14,6 +14,11 @@ const UNKNOWN_AUDIENCE = 'Smoke-Test-Unknown-Product'
 const TIMEOUT_MS = 10_000
 // The members of a private or secret JWK (RFC 7518 section 6): a JWKS holding one has published a signing key
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k']
+// The curves a bridge signing key may be on, each with its algorithm
+const SIGNING = [
+    ['P-256', 'ES256'],
+    ['P-384', 'ES384'],
+] as const
 
 function usage(problem?: string): never {
     process.stderr.write(`${problem ? `${problem}\n` : ''}usage: node scripts/smoke.ts <base-url> <product-id> [--header 'name: value']...\n`)
@@ -97,7 +102,7 @@ const checks: [name: string, check: () => Promise<void>][] = [
         },
     ],
     [
-        'GET /.well-known/jwks.json has an ES256 key with a kid, and no private key',
+        'GET /.well-known/jwks.json has ES256 or ES384 keys, each with a kid, and no private key',
         async () => {
             // The answer is quoted only once no key in it is found to hold a private member
             const response = await get('/.well-known/jwks.json')
@@ -106,8 +111,14 @@ const checks: [name: string, check: () => Promise<void>][] = [
             if (!Array.isArray(keys)) throw new Mismatch('got no keys array')
             const held = PRIVATE_MEMBERS.filter((member) => keys.some((key) => field(key, member) !== undefined))
             if (held.length > 0) throw new Mismatch(`a key has the private members ${held.join(', ')}`)
-            const usable = keys.some((key) => field(key, 'alg') === 'ES256' && typeof field(key, 'kid') === 'string' && field(key, 'kid') !== '')
-            if (!usable) throw new Mismatch(`got keys ${JSON.stringify(keys)}`)
+            // The curve of a key decides its algorithm. A deployment holds keys of both while it changes from
+            // one to the other, so every key is checked, not only that one fits.
+            const usable = (key: unknown) =>
+                field(key, 'kty') === 'EC' &&
+                SIGNING.some(([crv, alg]) => field(key, 'crv') === crv && field(key, 'alg') === alg) &&
+                typeof field(key, 'kid') === 'string' &&
+                field(key, 'kid') !== ''
+            if (keys.length === 0 || !keys.every(usable)) throw new Mismatch(`got keys ${JSON.stringify(keys)}`)
         },
     ],
     ['POST /token with a junk subject token is 400 invalid_request', async () => expectError(await exchange({}), 'invalid_request')],
