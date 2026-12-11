@@ -3,6 +3,9 @@
 The service and both npm packages share one version, following [Semantic Versioning](https://semver.org). A
 breaking change to the [wire contract](docs/api.md) is a new major version of all three.
 
+Until 1.0.0, releases are numbered 0.0.x. Each holds the unreleased section below as it stood at its tag, so
+the version a guide names for a change, such as "0.0.8 or later", is the first of them with that change.
+
 ## 1.0.0 (unreleased)
 
 ### Service
@@ -44,6 +47,8 @@ breaking change to the [wire contract](docs/api.md) is a new major version of al
   release with their SHA-256.
 - A `Dockerfile` and a multi-architecture image on GitHub Container Registry.
 - Workers Logs turned on by the repository's `wrangler.jsonc`, for the bridge's own log lines only.
+- `scripts/dev-env.ts` and the end-to-end scripts give their local bridge a P-384 signing key, so it signs
+  ES384: the bridge they start, and whatever verifies its tokens, must be of this version or later.
 - `scripts/smoke.ts`, a post-deploy smoke test; `scripts/deploy-esa.ts`, an ESA deploy through its OpenAPI;
   `scripts/dev-env.ts`, throwaway values for local runs.
 - `scripts/e2e-casdoor.ts`, the bridge against a real Casdoor: the pinned version on changes to the service,

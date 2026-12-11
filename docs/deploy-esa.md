@@ -94,9 +94,12 @@ The variables file holds one `NAME=value` per line, as `node scripts/dev-env.ts`
 
 ```text
 BRIDGE_CONFIG={"issuer":"https://id.cn.acme.example",...}
-SIGNING_KEYS={"active":{"kty":"EC","crv":"P-256","x":"...","y":"...","d":"..."}}
+SIGNING_KEYS={"active":{"kty":"EC","crv":"P-384","x":"...","y":"...","d":"..."}}
 WEBHOOK_SECRET_CASDOOR_ACME=...
 ```
+
+A P-384 key has not been tried on ESA's own runtime yet. If the load fails with a reason that ends with
+`this runtime cannot use P-384 keys`, use a [P-256 key](configuration.md#signing-keys).
 
 - Only `BRIDGE_CONFIG`, `SIGNING_KEYS` and `WEBHOOK_SECRET_*` names are accepted, each once and not empty.
 - The value is everything after the first `=`, quotes included. Blank lines and lines starting with `#` are

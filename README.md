@@ -28,7 +28,8 @@ verify bridge tokens against its JWKS and receive user lifecycle webhooks as sig
   id set by an administrator in the IdP. The token and the webhook paths give the same id for the same person,
   and the override keeps ids across a migration to another IdP.
 - **Access tokens.** The bridge issues the same [token format](docs/api.md#access-token) for both IdPs.
-  It signs with ES256 and includes email and phone claims only for verified values.
+  It signs with ES256 or ES384, as the deployment's key decides, and includes email and phone claims only for
+  verified values.
 - **Privacy.** Invalid IdP tokens receive the same error. Bridge logs record the reason as a code and omit
   tokens, email addresses, phone numbers and payloads.
 

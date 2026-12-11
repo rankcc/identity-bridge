@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     const clientId = hex(10)
     const clientSecret = hex(20)
     const webhookSecret = hex(32)
-    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify'])
     const { kty, crv, x, y, d } = await crypto.subtle.exportKey('jwk', pair.privateKey)
     const config = {
         issuer: BRIDGE_ISSUER,
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc
         expect(response.status === 200, `the exchange is ${response.status} ${JSON.stringify(answer)}`)
-        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'at+jwt', algorithms: ['ES256'] })
+        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'at+jwt', algorithms: ['ES256', 'ES384'] })
         return payload
     }
 
@@ -506,7 +506,7 @@ async function main(): Promise<void> {
     await check('the product received an event for each sign-up and each deletion by its admin, with the ids of the tokens', async () => {
         const events: string[] = []
         for (const token of received) {
-            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256'] })
+            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256', 'ES384'] })
             const [[type, profile] = ['', {}]] = Object.entries((payload.events ?? {}) as Record<string, Doc>)
             events.push([type.replace(EVENT, ''), payload.sub, profile.phone_number].filter(Boolean).join(' '))
         }
@@ -515,7 +515,7 @@ async function main(): Promise<void> {
 
     await check('a sign-up event carries the record time in whole seconds, no later than the user\'s tokens; a deletion none', async () => {
         for (const token of received) {
-            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256'] })
+            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256', 'ES384'] })
             const [[type, profile] = ['', {}]] = Object.entries((payload.events ?? {}) as Record<string, Doc>)
             const time = profile.updated_at
             if (type.endsWith('user-deleted')) {

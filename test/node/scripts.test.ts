@@ -111,6 +111,8 @@ function hostsIn(value: unknown): string[] {
 describe('dev-env script', () => {
     it('prints a test configuration, a signing key and a secret per webhook source, one NAME=value per line', async () => {
         const env = await devEnv()
+        // A local bridge signs ES384, so whatever is tried against it meets the algorithm a deployment moves to
+        expect(JSON.parse(env.SIGNING_KEYS!).active.crv).toBe('P-384')
         const config = JSON.parse(env.BRIDGE_CONFIG!) as { webhookSources: Record<string, unknown> }
         const secretNames = Object.keys(config.webhookSources).map(webhookSecretName)
 
@@ -154,7 +156,8 @@ describe('smoke script', () => {
 
     // A deployment may sign with either algorithm, and holds keys of both while it changes from one to the other
     it.each([
-        ['only a P-384 key', ['P-384']],
+        // What every deployment had before the algorithm could change. The dev-env values cover P-384 alone.
+        ['only a P-256 key', ['P-256']],
         ['a P-384 key and a retired P-256 key', ['P-384', 'P-256']],
         ['a P-256 key and a retired P-384 key', ['P-256', 'P-384']],
     ] as const)('passes against a bridge with %s', async (_, [curve, ...retired]) => {
@@ -166,7 +169,7 @@ describe('smoke script', () => {
     })
 
     it.each<[string, (jwks: Jwks) => Jwks]>([
-        ['an algorithm that is not its curve\'s', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ES384' })) })],
+        ['an algorithm that is not its curve\'s', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: key.alg === 'ES384' ? 'ES256' : 'ES384' })) })],
         ['an algorithm the bridge does not sign with', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ES512', crv: 'P-521' })) })],
         ['no kid', ({ keys }) => ({ keys: keys.map(({ kid: _, ...key }) => key) })],
         ['a second key that is not a signing key of the bridge', ({ keys }) => ({ keys: [...keys, { kty: 'RSA', kid: 'other', n: 'AQAB', e: 'AQAB' }] })],
