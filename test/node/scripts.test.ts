@@ -56,6 +56,17 @@ async function bridge(env: Record<string, string | undefined>): Promise<string> 
 
 type Jwks = { keys: Record<string, unknown>[] }
 
+// A throwaway signing key document: a private key on `curve`, and retired public keys on the others given
+async function signingKeys(curve: string, ...retiredCurves: string[]): Promise<string> {
+    const generate = async (namedCurve: string): Promise<JsonWebKey> => {
+        const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve }, true, ['sign', 'verify'])) as CryptoKeyPair
+        return (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey
+    }
+    const { kty, crv, x, y, d } = await generate(curve)
+    const retired = await Promise.all(retiredCurves.map(async (name) => (({ kty, crv, x, y }) => ({ kty, crv, x, y }))(await generate(name))))
+    return JSON.stringify({ active: { kty, crv, x, y, d }, retired })
+}
+
 // In front of a bridge, passing every answer through but the JWKS, which it edits
 async function tampered(origin: string, edit: (jwks: Jwks) => Jwks): Promise<string> {
     const server = createServer(async (req, res) => {
@@ -139,6 +150,40 @@ describe('smoke script', () => {
         const origin = await bridge(await devEnv())
 
         expect((await run('smoke.ts', `${origin}/`, 'acme')).code).toBe(0)
+    })
+
+    // A deployment may sign with either algorithm, and holds keys of both while it changes from one to the other
+    it.each([
+        ['only a P-384 key', ['P-384']],
+        ['a P-384 key and a retired P-256 key', ['P-384', 'P-256']],
+        ['a P-256 key and a retired P-384 key', ['P-256', 'P-384']],
+    ] as const)('passes against a bridge with %s', async (_, [curve, ...retired]) => {
+        const origin = await bridge({ ...(await devEnv()), SIGNING_KEYS: await signingKeys(curve, ...retired) })
+        const { code, stdout } = await run('smoke.ts', origin, 'acme')
+
+        expect(stdout).not.toMatch(/FAIL/)
+        expect(code).toBe(0)
+    })
+
+    it.each<[string, (jwks: Jwks) => Jwks]>([
+        ['an algorithm that is not its curve\'s', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ES384' })) })],
+        ['an algorithm the bridge does not sign with', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ES512', crv: 'P-521' })) })],
+        ['no kid', ({ keys }) => ({ keys: keys.map(({ kid: _, ...key }) => key) })],
+        ['a second key that is not a signing key of the bridge', ({ keys }) => ({ keys: [...keys, { kty: 'RSA', kid: 'other', n: 'AQAB', e: 'AQAB' }] })],
+    ])('fails when a JWKS key has %s', async (_, edit) => {
+        const origin = await tampered(await bridge(await devEnv()), edit)
+        const { code, stdout } = await run('smoke.ts', origin, 'acme')
+
+        expect(code).toBe(1)
+        expect(stdout.match(/^FAIL .*$/gm)).toEqual([expect.stringMatching(/^FAIL GET \/\.well-known\/jwks\.json/)])
+    })
+
+    it('fails when the JWKS holds no key', async () => {
+        const origin = await tampered(await bridge(await devEnv()), () => ({ keys: [] }))
+        const { code, stdout } = await run('smoke.ts', origin, 'acme')
+
+        expect(code).toBe(1)
+        expect(stdout.match(/^FAIL .*$/gm)).toHaveLength(1)
     })
 
     // A JWKS that carries one has published a signing key

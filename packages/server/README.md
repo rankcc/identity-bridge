@@ -97,9 +97,9 @@ Returns a verifier with:
   header.
 - `verifyEvent(body: string): Promise<BridgeEvent>`: verifies the body of an event delivery.
 
-An access token must be signed by a key of the bridge with ES256, have `typ` `at+jwt` (or
-`application/at+jwt`), be issued by `issuer` for `audience`, carry `exp`, `iat` and `sub`, and not have
-expired. An event must be signed the same way, have `typ` `secevent+jwt` (or `application/secevent+jwt`),
+An access token must be signed by a key of the bridge with that key's algorithm, ES256 or ES384, have `typ`
+`at+jwt` (or `application/at+jwt`), be issued by `issuer` for `audience`, carry `exp`, `iat` and `sub`, and
+not have expired. An event must be signed the same way, have `typ` `secevent+jwt` (or `application/secevent+jwt`),
 be issued by `issuer` for `audience`, carry `iat`, `jti` and `sub`, and hold exactly one event of a known
 type. Events carry no `exp`. Both kinds of token are signed with the same keys, so the `typ` check is what
 keeps an event, which never expires, from being accepted as an access token.
@@ -139,7 +139,7 @@ Invalid options throw from `createVerifier`. Unclassified runtime errors, such a
 |---|---|
 | `missing` | No token: an empty token, or no `Authorization: Bearer` header. |
 | `malformed` | Not a well-formed token, or a time claim that is not a number. |
-| `wrong_algorithm` | Not signed with ES256. |
+| `wrong_algorithm` | Not signed with ES256 or ES384. |
 | `unknown_key` | No single key of the bridge matches the token. |
 | `bad_signature` | The signature does not verify. |
 | `expired` | The token expired, beyond the clock tolerance. |

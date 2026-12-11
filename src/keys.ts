@@ -1,9 +1,15 @@
 import { calculateJwkThumbprint, importJWK, type JWK } from 'jose'
-import type { PublicJwk, SigningKeys } from './types'
+import type { PublicJwk, SigningAlgorithm, SigningCurve, SigningKeys } from './types'
 
 const SECRET = 'SIGNING_KEYS'
 const ACTIVE = `${SECRET}.active`
-const ECDSA = { name: 'ECDSA', hash: 'SHA-256' }
+
+// The curve of a key decides its algorithm; nothing else selects one. A further algorithm is a row here.
+const CURVES: Record<SigningCurve, { alg: SigningAlgorithm; hash: string }> = {
+    'P-256': { alg: 'ES256', hash: 'SHA-256' },
+    'P-384': { alg: 'ES384', hash: 'SHA-384' },
+}
+
 const KEY_CHECK = new TextEncoder().encode('identity-bridge signing key check')
 
 // Load errors reach logs; never forward parser or jose messages that may contain private key material.
@@ -47,7 +53,7 @@ export async function importSigningKeys(json: string): Promise<SigningKeys> {
         published.push(jwk)
     }
 
-    const keys: SigningKeys = { kid: active.jwk.kid, privateKey, jwks: { keys: published } }
+    const keys: SigningKeys = { kid: active.jwk.kid, alg: active.jwk.alg, privateKey, jwks: { keys: published } }
     for (const jwk of published) Object.freeze(jwk)
     Object.freeze(published)
     Object.freeze(keys.jwks)
@@ -58,7 +64,8 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
     if (!isObject(value)) throw new KeyError(member, 'must be a JWK object')
     const { kty, crv, x, y, d, kid, alg, use } = value
     if (kty !== 'EC') throw new KeyError(member, 'must be an EC key')
-    if (crv !== 'P-256') throw new KeyError(member, 'must use curve P-256')
+    if (!isSigningCurve(crv)) throw new KeyError(member, 'must use curve P-256 or P-384')
+    const expected = CURVES[crv].alg
     if (!isNonEmptyString(x) || !isNonEmptyString(y)) throw new KeyError(member, 'x and y required')
     let secret: { d?: string } = {}
     if (isPrivate) {
@@ -67,46 +74,68 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
     } else if (d !== undefined) {
         throw new KeyError(member, 'private key not allowed')
     }
-    if (alg !== undefined && alg !== 'ES256') throw new KeyError(member, 'alg must be ES256')
+    if (alg !== undefined && alg !== expected) throw new KeyError(member, `alg must be ${expected} for curve ${crv}`)
     if (use !== undefined && use !== 'sig') throw new KeyError(member, 'use must be sig')
 
     // Thumbprint the JWK before import: the private CryptoKey is non-extractable.
     const thumbprint = await calculateJwkThumbprint({ kty, crv, x, y }).catch(() => undefined)
-    if (thumbprint === undefined) throw new KeyError(member, 'not a valid P-256 key')
+    if (thumbprint === undefined) throw new KeyError(member, `not a valid ${crv} key`)
     if (kid !== undefined && kid !== thumbprint) throw new KeyError(member, 'kid must equal the key thumbprint')
 
     // Retired keys are imported too, so that a broken one fails the load rather than being published
-    const publicKey = await importKey({ kty, crv, x, y })
-    if (publicKey === undefined) throw new KeyError(member, 'not a valid P-256 key')
-    return { jwk: { kty, crv, x, y, kid: thumbprint, alg: 'ES256', use: 'sig' }, publicKey, secret }
+    const publicKey = await importKey({ kty, crv, x, y }, expected)
+    if (publicKey === UNSUPPORTED) throw new KeyError(member, unsupported(crv))
+    if (publicKey === undefined) throw new KeyError(member, `not a valid ${crv} key`)
+    return { jwk: { kty, crv, x, y, kid: thumbprint, alg: expected, use: 'sig' }, publicKey, secret }
 }
 
 // Only the key members are imported, so ext and key_ops in the secret cannot make the key exportable or take
 // away its sign usage. The round trip rejects a d that does not belong to x and y, which not every runtime does.
 async function importPrivateKey({ jwk, publicKey, secret }: CheckedKey, member: string): Promise<CryptoKey> {
-    const { kty, crv, x, y } = jwk
-    const privateKey = await importKey({ kty, crv, x, y, ...secret })
-    if (privateKey === undefined) throw new KeyError(member, 'not a valid P-256 key')
-    const matches = await roundTrip(privateKey, publicKey)
-    if (matches === undefined) throw new KeyError(member, 'not a valid P-256 key')
+    const { kty, crv, x, y, alg } = jwk
+    const privateKey = await importKey({ kty, crv, x, y, ...secret }, alg)
+    if (privateKey === UNSUPPORTED) throw new KeyError(member, unsupported(crv))
+    if (privateKey === undefined) throw new KeyError(member, `not a valid ${crv} key`)
+    const matches = await roundTrip(privateKey, publicKey, CURVES[crv].hash)
+    if (matches === undefined) throw new KeyError(member, unsupported(crv))
     if (!matches) throw new KeyError(member, 'private key does not match x and y')
     return privateKey
 }
 
-// undefined when the runtime cannot sign or verify with the keys at all
-async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey): Promise<boolean | undefined> {
+// undefined when the runtime cannot sign or verify with the keys at all: both imported, so the keys are sound
+// and it is the runtime that lacks the curve or its hash. This is what proves a deployment's own algorithm:
+// the health self-test only covers ES256.
+async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey, hash: string): Promise<boolean | undefined> {
+    const ecdsa = { name: 'ECDSA', hash }
     try {
-        const signature = await crypto.subtle.sign(ECDSA, privateKey, KEY_CHECK)
-        return await crypto.subtle.verify(ECDSA, publicKey, signature, KEY_CHECK)
+        const signature = await crypto.subtle.sign(ecdsa, privateKey, KEY_CHECK)
+        return await crypto.subtle.verify(ecdsa, publicKey, signature, KEY_CHECK)
     } catch {
         return undefined
     }
 }
 
-// The error, whose text may quote the key, is dropped
-async function importKey(jwk: JWK): Promise<CryptoKey | undefined> {
-    const key = await importJWK(jwk, 'ES256').catch(() => undefined)
-    return key instanceof CryptoKey ? key : undefined
+const UNSUPPORTED = Symbol('unsupported')
+
+// Said apart from "not a valid key": an operator told the key is bad would only generate another one
+function unsupported(crv: SigningCurve): string {
+    return `this runtime cannot use ${crv} keys`
+}
+
+// The error, whose text may quote the key, is dropped. Only its name is read, which WebCrypto fixes:
+// NotSupportedError is the runtime lacking the algorithm or the curve, anything else is the key's fault.
+async function importKey(jwk: JWK, alg: SigningAlgorithm): Promise<CryptoKey | typeof UNSUPPORTED | undefined> {
+    try {
+        const key = await importJWK(jwk, alg)
+        return key instanceof CryptoKey ? key : undefined
+    } catch (error) {
+        return error instanceof Error && error.name === 'NotSupportedError' ? UNSUPPORTED : undefined
+    }
+}
+
+// Own keys only: "constructor" and "__proto__" are not curves
+function isSigningCurve(value: unknown): value is SigningCurve {
+    return typeof value === 'string' && Object.hasOwn(CURVES, value)
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

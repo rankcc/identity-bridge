@@ -61,6 +61,17 @@ describe('GET /.well-known/jwks.json', () => {
         }
     })
 
+    it('publishes keys of both curves, each with its own algorithm, while a deployment changes algorithm', async () => {
+        const mixed = await importSigningKeys((await bridgeSigningKeys(1, 'P-384', 'P-256')).json)
+        const { response } = await getJwks(runtime(mixed))
+        const body = (await response.json()) as { keys: Record<string, unknown>[] }
+        expect(body.keys.map(({ kty, crv, alg, use }) => ({ kty, crv, alg, use }))).toEqual([
+            { kty: 'EC', crv: 'P-384', alg: 'ES384', use: 'sig' },
+            { kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig' },
+        ])
+        for (const key of body.keys) expect(Object.keys(key).sort()).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y'])
+    })
+
     // importSigningKeys never puts a private member in the key set, so one is planted to show the route drops it
     it('never publishes the private key or any other member a key object holds', async () => {
         const [active] = keys.jwks.keys

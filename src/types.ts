@@ -151,19 +151,24 @@ export interface RuntimeFailure {
     reason: string
 }
 
+export type SigningAlgorithm = 'ES256' | 'ES384'
+export type SigningCurve = 'P-256' | 'P-384'
+
 export interface SigningKeys {
     kid: string
+    // The active key's algorithm, which signs tokens and events. The curve of the key decides it.
+    alg: SigningAlgorithm
     privateKey: CryptoKey
     jwks: { keys: PublicJwk[] }
 }
 
 export interface PublicJwk {
     kty: 'EC'
-    crv: 'P-256'
+    crv: SigningCurve
     x: string
     y: string
     kid: string
-    alg: 'ES256'
+    alg: SigningAlgorithm
     use: 'sig'
 }
 

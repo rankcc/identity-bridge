@@ -7,7 +7,7 @@ import { clerkConfig } from '../../../test/helpers/config'
 import { fakeDeps } from '../../../test/helpers/deps'
 import { fakeFetch } from '../../../test/helpers/fetch'
 import { base64url, clerkClaims, NOW_SEC, signToken } from '../../../test/helpers/idp'
-import { bridgeSigningKeys, idpJwks, rsaKeyPair, type IdpKeyPair } from '../../../test/helpers/keys'
+import { bridgeSigningKeys, idpJwks, rsaKeyPair, type BridgeCurve, type IdpKeyPair } from '../../../test/helpers/keys'
 import { CLERK_SECRET, svixSignature } from '../../../test/helpers/webhooks'
 
 // The real bridge of the service's Clerk test deployment: access tokens from its token exchange, event tokens from
@@ -34,9 +34,10 @@ export interface Keys {
     clerk: IdpKeyPair
 }
 
-export async function generateKeys(): Promise<Keys> {
+// The retired key may sit on another curve than the active one, as while a deployment changes its algorithm
+export async function generateKeys(curve: BridgeCurve = 'P-256', retiredCurve: BridgeCurve = curve): Promise<Keys> {
     const [bridge, clerk] = await Promise.all([
-        bridgeSigningKeys(1).then((generated) => importSigningKeys(generated.json)),
+        bridgeSigningKeys(1, curve, retiredCurve).then((generated) => importSigningKeys(generated.json)),
         rsaKeyPair({ kid: 'ins_2abcDEFghiJKLmnoPQRstuVWXyz' }),
     ])
     return { bridge, clerk }
@@ -113,6 +114,8 @@ export interface Edit {
     claims?: Record<string, unknown>
     // The claims set as raw bytes, in place of `claims`
     payload?: string
+    // The hash to sign with, in place of the one that belongs to the key's algorithm
+    hash?: 'SHA-256' | 'SHA-384'
 }
 
 // Signed with crypto.subtle, as jose refuses to sign some headers tests need, such as an unknown crit extension
@@ -120,7 +123,8 @@ export async function resign(keys: Keys, token: string, edit: Edit): Promise<str
     const header = withEdits({ ...decodeProtectedHeader(token) }, edit.header)
     const payload = edit.payload ?? JSON.stringify(withEdits({ ...decodeJwt(token) }, edit.claims))
     const input = `${base64url(JSON.stringify(header))}.${base64url(payload)}`
-    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.bridge.privateKey, new TextEncoder().encode(input))
+    const hash = edit.hash ?? (keys.bridge.alg === 'ES384' ? 'SHA-384' : 'SHA-256')
+    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash }, keys.bridge.privateKey, new TextEncoder().encode(input))
     return `${input}.${base64url(new Uint8Array(signature))}`
 }
 

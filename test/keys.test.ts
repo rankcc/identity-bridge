@@ -32,10 +32,16 @@ function privateValues(doc: unknown): string[] {
     return [...own, ...Object.values(doc).flatMap(privateValues)]
 }
 
-async function p384PrivateJwk(): Promise<JsonWebKey> {
-    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify'])) as CryptoKeyPair
+async function privateJwk(namedCurve: string): Promise<JsonWebKey> {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve }, true, ['sign', 'verify'])) as CryptoKeyPair
     const { kty, crv, x, y, d } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey
     return { kty: kty!, crv: crv!, x: x!, y: y!, d: d! }
+}
+
+// The size of a JWS ECDSA signature, r || s, shows which curve signed
+function signatureBytes(token: string): number {
+    const signature = token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')
+    return atob(signature).length
 }
 
 describe('importSigningKeys', () => {
@@ -138,6 +144,63 @@ describe('importSigningKeys', () => {
         expect(keys.jwks.keys).toHaveLength(2)
     })
 
+    it('takes a P-384 key and signs ES384 with it', async () => {
+        const secret = await bridgeSigningKeys(1, 'P-384')
+        const keys = await importSigningKeys(secret.json)
+        expect(keys.alg).toBe('ES384')
+        expect(keys.privateKey.algorithm).toMatchObject({ name: 'ECDSA', namedCurve: 'P-384' })
+        expect(keys.privateKey.extractable).toBe(false)
+        expect(keys.jwks.keys).toHaveLength(2)
+        for (const key of keys.jwks.keys) {
+            expect(Object.keys(key).sort()).toEqual(MEMBERS)
+            expect(key).toMatchObject({ kty: 'EC', crv: 'P-384', alg: 'ES384', use: 'sig' })
+        }
+        expect(keys.kid).toBe(await calculateJwkThumbprint(publicPart(secret.active)))
+
+        const token = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: keys.alg, kid: keys.kid }).sign(keys.privateKey)
+        expect(signatureBytes(token)).toBe(96)
+        await jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES384'] })
+    })
+
+    it('says ES256 for a P-256 key', async () => {
+        const keys = await importSigningKeys((await bridgeSigningKeys()).json)
+        expect(keys.alg).toBe('ES256')
+        const token = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: keys.alg, kid: keys.kid }).sign(keys.privateKey)
+        expect(signatureBytes(token)).toBe(64)
+    })
+
+    // The state in the middle of a change of algorithm, and its rollback
+    it.each([
+        ['a P-384 active key and P-256 retired keys', 'P-384', 'ES384', 'P-256', 'ES256'],
+        ['a P-256 active key and P-384 retired keys', 'P-256', 'ES256', 'P-384', 'ES384'],
+    ] as const)('takes %s, each published with its own algorithm', async (_, curve, alg, retiredCurve, retiredAlg) => {
+        const keys = await importSigningKeys((await bridgeSigningKeys(2, curve, retiredCurve)).json)
+        expect(keys.alg).toBe(alg)
+        expect(keys.jwks.keys.map(({ crv, alg }) => ({ crv, alg }))).toEqual([
+            { crv: curve, alg },
+            { crv: retiredCurve, alg: retiredAlg },
+            { crv: retiredCurve, alg: retiredAlg },
+        ])
+    })
+
+    it('keeps tokens of a P-256 key verifiable after a P-384 key replaced it', async () => {
+        const [before, next] = await Promise.all([bridgeSigningKeys(), bridgeSigningKeys(0, 'P-384')])
+        const old = await importSigningKeys(before.json)
+        const token = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: old.alg, kid: old.kid }).sign(old.privateKey)
+        const rotated = await importSigningKeys(JSON.stringify({ active: next.active, retired: [publicPart(before.active)] }))
+        expect(rotated.alg).toBe('ES384')
+        const jwks = createLocalJWKSet(rotated.jwks)
+        await jwtVerify(token, jwks, { algorithms: ['ES256', 'ES384'] })
+        const fresh = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: rotated.alg, kid: rotated.kid }).sign(rotated.privateKey)
+        await jwtVerify(fresh, jwks, { algorithms: ['ES256', 'ES384'] })
+    })
+
+    it('accepts a P-384 key whose alg says ES384', async () => {
+        const secret = await bridgeSigningKeys(1, 'P-384')
+        const doc = { active: { ...secret.active, alg: 'ES384' }, retired: [{ ...secret.retired[0]!, alg: 'ES384' }] }
+        expect((await importSigningKeys(JSON.stringify(doc))).jwks.keys).toHaveLength(2)
+    })
+
     it('freezes the published JWKS', async () => {
         const keys = await importSigningKeys((await bridgeSigningKeys(1)).json)
         expect(Object.isFrozen(keys)).toBe(true)
@@ -164,14 +227,25 @@ describe('importSigningKeys rejections', () => {
         ['an active key that is a string', (doc) => ({ ...doc, active: JSON.stringify(doc.active) }), 'SIGNING_KEYS.active: must be a JWK object'],
         ['an active RSA key', (doc) => active(doc, { kty: 'RSA' }), 'SIGNING_KEYS.active: must be an EC key'],
         ['an active key without kty', (doc) => active(doc, { kty: undefined }), 'SIGNING_KEYS.active: must be an EC key'],
-        ['an active P-384 key', async (doc) => ({ ...doc, active: await p384PrivateJwk() }), 'SIGNING_KEYS.active: must use curve P-256'],
-        ['an active key on curve secp256k1', (doc) => active(doc, { crv: 'secp256k1' }), 'SIGNING_KEYS.active: must use curve P-256'],
+        ['an active key on curve secp256k1', (doc) => active(doc, { crv: 'secp256k1' }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
+        ['an active P-521 key', async (doc) => ({ ...doc, active: await privateJwk('P-521') }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
+        ['an active key without crv', (doc) => active(doc, { crv: undefined }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
+        // Names every object has, which a lookup in a plain table would find
+        ['an active key on curve __proto__', (doc) => active(doc, { crv: '__proto__' }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
+        ['an active key on curve constructor', (doc) => active(doc, { crv: 'constructor' }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
+        ['an active key on curve toString', (doc) => active(doc, { crv: 'toString' }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
         ['an active key without x', (doc) => active(doc, { x: undefined }), 'SIGNING_KEYS.active: x and y required'],
         ['an active key with a numeric y', (doc) => active(doc, { y: 1 }), 'SIGNING_KEYS.active: x and y required'],
         ['an active key without d', (doc) => ({ ...doc, active: publicPart(doc.active) }), 'SIGNING_KEYS.active: private key required'],
         ['an active key with an empty d', (doc) => active(doc, { d: '' }), 'SIGNING_KEYS.active: private key required'],
         ['an active key with a numeric d', (doc) => active(doc, { d: 7 }), 'SIGNING_KEYS.active: private key required'],
-        ['an active key for ES384', (doc) => active(doc, { alg: 'ES384' }), 'SIGNING_KEYS.active: alg must be ES256'],
+        ['an active P-256 key for ES384', (doc) => active(doc, { alg: 'ES384' }), 'SIGNING_KEYS.active: alg must be ES256 for curve P-256'],
+        ['an active P-256 key for ES512', (doc) => active(doc, { alg: 'ES512' }), 'SIGNING_KEYS.active: alg must be ES256 for curve P-256'],
+        [
+            'an active P-384 key for ES256',
+            async (doc) => ({ ...doc, active: { ...(await privateJwk('P-384')), alg: 'ES256' } }),
+            'SIGNING_KEYS.active: alg must be ES384 for curve P-384',
+        ],
         ['an active key for encryption', (doc) => active(doc, { use: 'enc' }), 'SIGNING_KEYS.active: use must be sig'],
         ['an active kid that is not the thumbprint', (doc) => active(doc, { kid: 'k1' }), 'SIGNING_KEYS.active: kid must equal the key thumbprint'],
         [
@@ -184,6 +258,26 @@ describe('importSigningKeys rejections', () => {
         // workerd refuses this at import; runtimes that do not are covered by the faults below
         ['an active d of another key', async (doc) => active(doc, { d: (await another()).d }), 'SIGNING_KEYS.active: not a valid P-256 key'],
         ['an active d that is not base64url', (doc) => active(doc, { d: `${doc.active.d.slice(1)}*` }), 'SIGNING_KEYS.active: not a valid P-256 key'],
+        // The point of a P-256 key is not on P-384, and its coordinates are too short for it
+        ['an active P-256 key labelled P-384', (doc) => active(doc, { crv: 'P-384' }), 'SIGNING_KEYS.active: not a valid P-384 key'],
+        [
+            'an active P-384 key labelled P-256',
+            async (doc) => ({ ...doc, active: { ...(await privateJwk('P-384')), crv: 'P-256' } }),
+            'SIGNING_KEYS.active: not a valid P-256 key',
+        ],
+        [
+            'an active P-384 key with a point off the curve',
+            async (doc) => {
+                const key = await privateJwk('P-384')
+                return { ...doc, active: { ...key, x: key.y } }
+            },
+            'SIGNING_KEYS.active: not a valid P-384 key',
+        ],
+        [
+            'an active P-384 d of another key',
+            async (doc) => ({ ...doc, active: { ...(await privateJwk('P-384')), d: (await privateJwk('P-384')).d } }),
+            'SIGNING_KEYS.active: not a valid P-384 key',
+        ],
         ['retired keys that are not an array', (doc) => ({ ...doc, retired: doc.retired[0] }), 'SIGNING_KEYS.retired: must be an array'],
         ['retired keys that are null', (doc) => ({ ...doc, retired: null }), 'SIGNING_KEYS.retired: must be an array'],
         ['a retired key that is null', (doc) => retired(doc, doc.retired[0], null), 'SIGNING_KEYS.retired[1]: must be a JWK object'],
@@ -194,14 +288,36 @@ describe('importSigningKeys rejections', () => {
         ],
         ['the active private key in retired', (doc) => retired(doc, doc.active), 'SIGNING_KEYS.retired[0]: private key not allowed'],
         ['a retired key with a null d', (doc) => retired(doc, { ...doc.retired[0], d: null }), 'SIGNING_KEYS.retired[0]: private key not allowed'],
-        ['a retired P-384 key', async (doc) => retired(doc, publicPart(await p384PrivateJwk())), 'SIGNING_KEYS.retired[0]: must use curve P-256'],
+        ['a retired P-521 key', async (doc) => retired(doc, publicPart(await privateJwk('P-521'))), 'SIGNING_KEYS.retired[0]: must use curve P-256 or P-384'],
+        [
+            'a private P-384 key in retired',
+            async (doc) => retired(doc, await privateJwk('P-384')),
+            'SIGNING_KEYS.retired[0]: private key not allowed',
+        ],
         ['a retired RSA key', (doc) => retired(doc, { kty: 'RSA', n: 'AQAB', e: 'AQAB' }), 'SIGNING_KEYS.retired[0]: must be an EC key'],
         [
             'a retired kid that is not the thumbprint',
             (doc) => retired(doc, { ...doc.retired[0], kid: 'old' }),
             'SIGNING_KEYS.retired[0]: kid must equal the key thumbprint',
         ],
-        ['a retired key for ES512', (doc) => retired(doc, { ...doc.retired[0], alg: 'ES512' }), 'SIGNING_KEYS.retired[0]: alg must be ES256'],
+        [
+            'a retired P-256 key for ES512',
+            (doc) => retired(doc, { ...doc.retired[0], alg: 'ES512' }),
+            'SIGNING_KEYS.retired[0]: alg must be ES256 for curve P-256',
+        ],
+        [
+            'a retired P-384 key for ES256',
+            async (doc) => retired(doc, { ...publicPart(await privateJwk('P-384')), alg: 'ES256' }),
+            'SIGNING_KEYS.retired[0]: alg must be ES384 for curve P-384',
+        ],
+        [
+            'a retired P-384 key with a point off the curve',
+            async (doc) => {
+                const key = publicPart(await privateJwk('P-384'))
+                return retired(doc, { ...key, y: key.x })
+            },
+            'SIGNING_KEYS.retired[0]: not a valid P-384 key',
+        ],
         [
             'a retired key with a point off the curve',
             (doc) => retired(doc, { ...doc.retired[0], y: doc.retired[0].x }),
@@ -291,9 +407,57 @@ describe('importSigningKeys faults', () => {
         expect((await importSigningKeys(secret.json)).jwks.keys).toHaveLength(2)
     })
 
-    it('turns a failure to sign the key check into a fixed KeyError', async () => {
+    it('checks a key with the hash of its curve', async () => {
+        const sign = vi.spyOn(subtle, 'sign')
+        await importSigningKeys((await bridgeSigningKeys()).json)
+        await importSigningKeys((await bridgeSigningKeys(0, 'P-384')).json)
+        expect(sign.mock.calls.map(([algorithm]) => algorithm)).toEqual([
+            { name: 'ECDSA', hash: 'SHA-256' },
+            { name: 'ECDSA', hash: 'SHA-384' },
+        ])
+    })
+
+    // A runtime without a curve is not a bad key: an operator told "not a valid key" would generate another
+    // one, and another, to no effect
+    describe.each(['P-256', 'P-384'] as const)('on a runtime that cannot use %s', (curve) => {
+        const unsupported = (secret: { active: JsonWebKey }) => new DOMException(`no ${curve} here, key ${secret.active.d}`, 'NotSupportedError')
+
+        it('says so when the import of the key is not supported', async () => {
+            const secret = await bridgeSigningKeys(1, curve)
+            vi.spyOn(subtle, 'importKey').mockRejectedValue(unsupported(secret))
+            const error = await rejection(secret.json)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            expect(error.cause).toBeUndefined()
+            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+        })
+
+        it('says so for a retired key too', async () => {
+            const secret = await bridgeSigningKeys(1, curve === 'P-256' ? 'P-384' : 'P-256', curve)
+            const importKey = subtle.importKey.bind(subtle)
+            vi.spyOn(subtle, 'importKey').mockImplementation(((format: any, keyData: any, ...rest: any[]) =>
+                keyData.crv === curve ? Promise.reject(unsupported(secret)) : (importKey as any)(format, keyData, ...rest)) as typeof subtle.importKey)
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.retired[0]: this runtime cannot use ${curve} keys`)
+        })
+
+        it('says so when the key imports but cannot sign', async () => {
+            const secret = await bridgeSigningKeys(0, curve)
+            vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
+            const error = await rejection(secret.json)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+        })
+
+        it('says so when the key signs but its signature cannot be verified at all', async () => {
+            const secret = await bridgeSigningKeys(0, curve)
+            vi.spyOn(subtle, 'verify').mockRejectedValue(new Error('no verify'))
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+        })
+    })
+
+    // Any other import failure is the key's: its error is dropped, since it may quote the key
+    it('still calls a key the runtime refuses for another reason not valid', async () => {
         const secret = await bridgeSigningKeys()
-        vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
+        vi.spyOn(subtle, 'importKey').mockRejectedValue(new DOMException(`bad key ${secret.active.d}`, 'DataError'))
         const error = await rejection(secret.json)
         expect(error.message).toBe('SIGNING_KEYS.active: not a valid P-256 key')
         for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)

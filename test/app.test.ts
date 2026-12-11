@@ -123,7 +123,7 @@ describe('routing', () => {
                 products: {},
                 webhookSources: { 'clerk-acme': { id: 'clerk-acme', type: 'clerk', idp: 'clerk-acme', products: [] } },
             },
-            keys: { kid: 'unused', privateKey: {} as CryptoKey, jwks: { keys: [] } },
+            keys: { kid: 'unused', alg: 'ES256', privateKey: {} as CryptoKey, jwks: { keys: [] } },
             webhookSecret: () => 'whsec_dW51c2Vk',
         } satisfies Runtime
         const { deps, logs } = fakeDeps()

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { calculateJwkThumbprint } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/runtimes/edge'
+import { bridgeSigningKeys } from './helpers/keys'
 import { expectFailureMode, expectServing, type Send } from './helpers/runtime'
 
 const BASE = 'https://id.acme.example'
@@ -50,6 +51,17 @@ describe('ESA entry', () => {
         const logs = captureLogs()
 
         await expectServing(via(context, bindings), kid)
+        expect(failures(logs())).toEqual([])
+    })
+
+    // In this test the entry runs on workerd, not on ESA itself: what ESA's own runtime does with the curve
+    // is checked on a deployment
+    it('serves a deployment whose signing key is on P-384', async () => {
+        const logs = captureLogs()
+        const p384 = await bridgeSigningKeys(0, 'P-384')
+        const p384Kid = await calculateJwkThumbprint({ kty: p384.active.kty!, crv: p384.active.crv!, x: p384.active.x!, y: p384.active.y! })
+
+        await expectServing(via(context, { ...bindings, SIGNING_KEYS: p384.json }), p384Kid, 'ES384')
         expect(failures(logs())).toEqual([])
     })
 
