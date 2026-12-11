@@ -3,6 +3,9 @@
 The service and both npm packages share one version, following [Semantic Versioning](https://semver.org). A
 breaking change to the [wire contract](docs/api.md) is a new major version of all three.
 
+Until 1.0.0, releases are numbered 0.0.x. Each holds the unreleased section below as it stood at its tag, so
+the version a guide names for a change, such as "0.0.8 or later", is the first of them with that change.
+
 ## 1.0.0 (unreleased)
 
 ### Service
