@@ -99,11 +99,13 @@ const EVENT_TYPES = new Map<string, BridgeEventType>([
     ['urn:identity-bridge:event:user-deleted', 'user-deleted'],
 ])
 
-// A deployment's signing key decides which of these it signs with, and its JWKS may hold keys of both during a
-// change. jose picks the key by kid and takes only one whose curve belongs to the header's alg, so a token
-// cannot name one key and another key's algorithm. There is no option to narrow this: a product that pinned
-// one algorithm would lock itself out when its deployment changes keys.
-const ALGORITHMS = ['ES256', 'ES384']
+// A deployment's signing key decides which of these it signs with, and its JWKS may hold keys of two during a
+// change. jose picks the key by kid and takes only one whose type and curve belong to the header's alg, so a
+// token cannot name one key and another key's algorithm. There is no option to narrow this: a product that
+// pinned one algorithm would lock itself out when its deployment changes keys.
+// ML-DSA-65 needs a runtime whose WebCrypto has it. Where it has not, importing the key fails and the
+// verifier reports jwks_unavailable, never an invalid token.
+const ALGORITHMS = ['ES256', 'ES384', 'ML-DSA-65']
 
 // Never quotes the response
 class JwksFetchError extends Error {

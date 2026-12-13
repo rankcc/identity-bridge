@@ -97,7 +97,7 @@ Returns a verifier with:
   header.
 - `verifyEvent(body: string): Promise<BridgeEvent>`: verifies the body of an event delivery.
 
-An access token must be signed by a key of the bridge with that key's algorithm, ES256 or ES384, have `typ`
+An access token must be signed by a key of the bridge with that key's algorithm, ES256, ES384 or ML-DSA-65, have `typ`
 `at+jwt` (or `application/at+jwt`), be issued by `issuer` for `audience`, carry `exp`, `iat` and `sub`, and
 not have expired. An event must be signed the same way, have `typ` `secevent+jwt` (or `application/secevent+jwt`),
 be issued by `issuer` for `audience`, carry `iat`, `jti` and `sub`, and hold exactly one event of a known
@@ -139,7 +139,7 @@ Invalid options throw from `createVerifier`. Unclassified runtime errors, such a
 |---|---|
 | `missing` | No token: an empty token, or no `Authorization: Bearer` header. |
 | `malformed` | Not a well-formed token, or a time claim that is not a number. |
-| `wrong_algorithm` | Not signed with ES256 or ES384. |
+| `wrong_algorithm` | Not signed with ES256, ES384 or ML-DSA-65. |
 | `unknown_key` | No single key of the bridge matches the token. |
 | `bad_signature` | The signature does not verify. |
 | `expired` | The token expired, beyond the clock tolerance. |
@@ -147,7 +147,21 @@ Invalid options throw from `createVerifier`. Unclassified runtime errors, such a
 | `wrong_issuer` | Issued by another bridge, or no issuer. |
 | `wrong_audience` | Issued for another product, or no audience. |
 | `invalid_claims` | A required claim is missing or invalid, the token is not valid yet, or the event is not exactly one known event. |
-| `jwks_unavailable` | The bridge's keys could not be fetched or used. Try again later. |
+| `jwks_unavailable` | The bridge's keys could not be fetched or used. Try again later. Also what a runtime without ML-DSA reports for an ML-DSA-65 key: see [ML-DSA-65](#ml-dsa-65). |
+
+## ML-DSA-65
+
+A deployment whose signing key is an ML-DSA-65 key signs its tokens and events with ML-DSA-65. The verifier
+checks them with the WebCrypto of the runtime it runs in, which must have the algorithm:
+
+- **Cloudflare Workers**: add `webcrypto_modern_algorithms` to `compatibility_flags`. It is opt-in, and
+  Cloudflare says the API behind it may change.
+- **Node.js**: a version whose WebCrypto has ML-DSA.
+
+Without it the verifier rejects with `jwks_unavailable`, not with a reason that says the token is invalid:
+answer 503 as the examples do, so that users are not signed out over it. Tokens are about 5 KB, in the
+`Authorization` header of every request: check that every proxy in front of the product takes a header of
+that size.
 
 ## Module format
 
