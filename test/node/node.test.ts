@@ -110,6 +110,21 @@ describe('Node entry', () => {
         ])
     })
 
+    it('serves a deployment whose signing key is an ML-DSA-65 key, beside a retired P-384 key', async () => {
+        const mlDsa = await bridgeSigningKeys(1, 'ML-DSA-65', 'P-384')
+        const mlDsaKid = await calculateJwkThumbprint({ kty: 'AKP', alg: 'ML-DSA-65', pub: mlDsa.active.pub! })
+        const { origin } = await serve({ ...ENV, SIGNING_KEYS: mlDsa.json })
+
+        const health = await fetch(`${origin}/healthz`)
+        expect(health.status).toBe(200)
+        const { keys: published } = (await (await fetch(`${origin}/.well-known/jwks.json`)).json()) as { keys: Record<string, unknown>[] }
+        expect(published.map(({ kid, kty, alg }) => ({ kid, kty, alg }))).toEqual([
+            { kid: mlDsaKid, kty: 'AKP', alg: 'ML-DSA-65' },
+            expect.objectContaining({ kty: 'EC', alg: 'ES384' }),
+        ])
+        expect(published[0]).not.toHaveProperty('priv')
+    })
+
     // The IdP key sets are cached by the parsed configuration, so a second load would fetch them again
     it('loads the runtime once', async () => {
         const pair = await rsaKeyPair()

@@ -257,3 +257,34 @@ describe('tokens of a P-384 key', () => {
         await verify(token, keys, { typ: 'secevent+jwt' })
     })
 })
+
+describe('tokens of an ML-DSA-65 key', () => {
+    async function setupMlDsa(): Promise<{ keys: SigningKeys; config: Config }> {
+        // A retired P-384 key is in the set, as in the middle of the move to ML-DSA-65
+        return { keys: await importSigningKeys((await bridgeSigningKeys(1, 'ML-DSA-65', 'P-384')).json), config: parseConfig(clerkConfigJson) }
+    }
+    const signatureBytes = (token: string) => atob(token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')).length
+
+    it('signs an access token with ML-DSA-65, otherwise unchanged', async () => {
+        const { keys, config } = await setupMlDsa()
+        const token = await mintAccessToken(keys, config, 'acme', { userId: USER, idpId: 'clerk-acme', profile: PROFILE }, NOW, JTI)
+        expect(decodeProtectedHeader(token)).toStrictEqual({ alg: 'ML-DSA-65', typ: 'at+jwt', kid: keys.kid })
+        expect(signatureBytes(token)).toBe(3309)
+        const { payload } = await verify(token, keys, { typ: 'at+jwt' })
+        expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
+        // What the contract tells products to expect in the Authorization header of every request
+        expect(token.length).toBeGreaterThan(4500)
+        expect(token.length).toBeLessThan(6000)
+        // A verifier that accepts only the EC algorithms refuses it, which is why verifiers change first
+        await expect(jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256', 'ES384'] })).rejects.toThrow()
+    })
+
+    it('signs an event with ML-DSA-65', async () => {
+        const { keys, config } = await setupMlDsa()
+        const event = { jti: JTI, txn: 'txn-1', userId: USER, type: 'user-updated' as EventType, profile: PROFILE }
+        const token = await mintEventToken(keys, config, 'acme', event, NOW)
+        expect(decodeProtectedHeader(token)).toStrictEqual({ alg: 'ML-DSA-65', typ: 'secevent+jwt', kid: keys.kid })
+        expect(signatureBytes(token)).toBe(3309)
+        await verify(token, keys, { typ: 'secevent+jwt' })
+    })
+})

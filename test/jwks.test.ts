@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { handle } from '../src/app'
 import { parseConfig } from '../src/config'
 import { importSigningKeys } from '../src/keys'
-import type { PublicJwk, Runtime, SigningKeys } from '../src/types'
+import type { EcPublicJwk, PublicJwk, Runtime, SigningKeys } from '../src/types'
 import { clerkConfigJson } from './helpers/config'
 import { fakeDeps } from './helpers/deps'
 import { bridgeSigningKeys, type BridgeKeys } from './helpers/keys'
@@ -44,7 +44,7 @@ describe('GET /.well-known/jwks.json', () => {
 
     it('publishes the active key first, then the retired keys in order', async () => {
         const { response } = await getJwks()
-        const { keys: published } = (await response.json()) as { keys: PublicJwk[] }
+        const { keys: published } = (await response.json()) as { keys: EcPublicJwk[] }
         expect(published.map((key) => key.kid)).toEqual(keys.jwks.keys.map((key) => key.kid))
         expect(published[0]!.kid).toBe(keys.kid)
         expect(published.map(({ x, y }) => ({ x, y }))).toEqual([generated.active, ...generated.retired].map(({ x, y }) => ({ x, y })))
@@ -72,10 +72,36 @@ describe('GET /.well-known/jwks.json', () => {
         for (const key of body.keys) expect(Object.keys(key).sort()).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y'])
     })
 
+    it('publishes an ML-DSA-65 key with exactly kty, alg, pub, kid and use, beside a retired EC key', async () => {
+        const secret = await bridgeSigningKeys(1, 'ML-DSA-65', 'P-384')
+        const { response } = await getJwks(runtime(await importSigningKeys(secret.json)))
+        const text = await response.text()
+        const body = JSON.parse(text) as { keys: Record<string, unknown>[] }
+        expect(body.keys.map((key) => Object.keys(key).sort())).toEqual([
+            ['alg', 'kid', 'kty', 'pub', 'use'],
+            ['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y'],
+        ])
+        expect(body.keys[0]).toMatchObject({ kty: 'AKP', alg: 'ML-DSA-65', pub: secret.active.pub, use: 'sig' })
+        expect(body.keys[1]).toMatchObject({ kty: 'EC', crv: 'P-384', alg: 'ES384', use: 'sig' })
+        expect(text).not.toContain(secret.active.priv)
+    })
+
+    it('never publishes the seed of an ML-DSA-65 key, or members of the other key type', async () => {
+        const secret = await bridgeSigningKeys(0, 'ML-DSA-65')
+        const loaded = await importSigningKeys(secret.json)
+        const [active] = loaded.jwks.keys
+        const leaky = { ...active!, priv: secret.active.priv, d: 'planted', x: 'planted', ext: true } as unknown as PublicJwk
+        const { response } = await getJwks(runtime({ ...loaded, jwks: { keys: [leaky] } }))
+        const text = await response.text()
+        expect(text).not.toContain('priv')
+        expect(text).not.toContain('planted')
+        expect(JSON.parse(text)).toStrictEqual({ keys: [active] })
+    })
+
     // importSigningKeys never puts a private member in the key set, so one is planted to show the route drops it
     it('never publishes the private key or any other member a key object holds', async () => {
         const [active] = keys.jwks.keys
-        const leaky = { ...active!, d: generated.active.d, ext: true } as PublicJwk
+        const leaky = { ...active!, d: generated.active.d, ext: true } as unknown as PublicJwk
         const { response } = await getJwks(runtime({ ...keys, jwks: { keys: [leaky] } }))
         const text = await response.text()
         expect(text).not.toContain('"d"')
