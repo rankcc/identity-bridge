@@ -19,6 +19,8 @@ const IMAGE = process.argv[2] ?? 'casbin/casdoor-all-in-one:4.29.0'
 const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const CONTAINER = `identity-bridge-e2e-${randomBytes(4).toString('hex')}`
 const BRIDGE_ISSUER = 'https://id.e2e.example'
+// What a deployment may sign with; the bridge started here signs ML-DSA-65
+const BRIDGE_ALGORITHMS = ['ES256', 'ES384', 'ML-DSA-65']
 const SOURCE = 'casdoor-acme'
 const ADMIN_PASSWORD = 'E2e-Admin-123'
 const USER_PASSWORD = 'E2e-Pass-123'
@@ -212,8 +214,10 @@ async function main(): Promise<void> {
     const clientId = hex(10)
     const clientSecret = hex(20)
     const webhookSecret = hex(32)
-    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, true, ['sign', 'verify'])
-    const { kty, crv, x, y, d } = await crypto.subtle.exportKey('jwk', pair.privateKey)
+    // The newest algorithm a deployment can sign with, so that this run meets it from a real IdP's token on
+    // Node's types do not know the algorithm yet: it gives a key pair, and a JWK with pub and priv
+    const pair = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])) as unknown as { privateKey: Parameters<typeof crypto.subtle.exportKey>[1] }
+    const { kty, alg, pub, priv } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as Record<string, unknown>
     const config = {
         issuer: BRIDGE_ISSUER,
         idps: {
@@ -231,7 +235,7 @@ async function main(): Promise<void> {
     const bridge = spawn(process.execPath, [BUNDLE], {
         env: {
             BRIDGE_CONFIG: JSON.stringify(config),
-            SIGNING_KEYS: JSON.stringify({ active: { kty, crv, x, y, d } }),
+            SIGNING_KEYS: JSON.stringify({ active: { kty, alg, pub, priv } }),
             WEBHOOK_SECRET_CASDOOR_ACME: webhookSecret,
             HOST: bridgeHost,
             PORT: '0',
@@ -264,7 +268,7 @@ async function main(): Promise<void> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc
         expect(response.status === 200, `the exchange is ${response.status} ${JSON.stringify(answer)}`)
-        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'at+jwt', algorithms: ['ES256', 'ES384'] })
+        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'at+jwt', algorithms: BRIDGE_ALGORITHMS })
         return payload
     }
 
@@ -506,7 +510,7 @@ async function main(): Promise<void> {
     await check('the product received an event for each sign-up and each deletion by its admin, with the ids of the tokens', async () => {
         const events: string[] = []
         for (const token of received) {
-            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256', 'ES384'] })
+            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: BRIDGE_ALGORITHMS })
             const [[type, profile] = ['', {}]] = Object.entries((payload.events ?? {}) as Record<string, Doc>)
             events.push([type.replace(EVENT, ''), payload.sub, profile.phone_number].filter(Boolean).join(' '))
         }
@@ -515,7 +519,7 @@ async function main(): Promise<void> {
 
     await check('a sign-up event carries the record time in whole seconds, no later than the user\'s tokens; a deletion none', async () => {
         for (const token of received) {
-            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: ['ES256', 'ES384'] })
+            const { payload } = await jwtVerify(token, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: 'acme', typ: 'secevent+jwt', algorithms: BRIDGE_ALGORITHMS })
             const [[type, profile] = ['', {}]] = Object.entries((payload.events ?? {}) as Record<string, Doc>)
             const time = profile.updated_at
             if (type.endsWith('user-deleted')) {
