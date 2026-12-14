@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadRuntime, webhookSecretName } from '../../src/runtimes/load'
 import { createNodeServer } from '../../src/runtimes/node'
+import { bridgeSigningKeys, type BridgeKeyKind } from '../helpers/keys'
 import { listen } from './http'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url).href)
@@ -56,15 +57,9 @@ async function bridge(env: Record<string, string | undefined>): Promise<string> 
 
 type Jwks = { keys: Record<string, unknown>[] }
 
-// A throwaway signing key document: a private key on `curve`, and retired public keys on the others given
-async function signingKeys(curve: string, ...retiredCurves: string[]): Promise<string> {
-    const generate = async (namedCurve: string): Promise<JsonWebKey> => {
-        const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve }, true, ['sign', 'verify'])) as CryptoKeyPair
-        return (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey
-    }
-    const { kty, crv, x, y, d } = await generate(curve)
-    const retired = await Promise.all(retiredCurves.map(async (name) => (({ kty, crv, x, y }) => ({ kty, crv, x, y }))(await generate(name))))
-    return JSON.stringify({ active: { kty, crv, x, y, d }, retired })
+// A throwaway signing key document: a private key of one kind, and a retired public key of another if given
+async function signingKeys(kind: BridgeKeyKind, retiredKind?: BridgeKeyKind): Promise<string> {
+    return (await bridgeSigningKeys(retiredKind === undefined ? 0 : 1, kind, retiredKind)).json
 }
 
 // In front of a bridge, passing every answer through but the JWKS, which it edits
@@ -160,8 +155,11 @@ describe('smoke script', () => {
         ['only a P-256 key', ['P-256']],
         ['a P-384 key and a retired P-256 key', ['P-384', 'P-256']],
         ['a P-256 key and a retired P-384 key', ['P-256', 'P-384']],
-    ] as const)('passes against a bridge with %s', async (_, [curve, ...retired]) => {
-        const origin = await bridge({ ...(await devEnv()), SIGNING_KEYS: await signingKeys(curve, ...retired) })
+        ['only an ML-DSA-65 key', ['ML-DSA-65']],
+        ['an ML-DSA-65 key and a retired P-384 key', ['ML-DSA-65', 'P-384']],
+        ['a P-384 key and a retired ML-DSA-65 key', ['P-384', 'ML-DSA-65']],
+    ] as const)('passes against a bridge with %s', async (_, [kind, retired]) => {
+        const origin = await bridge({ ...(await devEnv()), SIGNING_KEYS: await signingKeys(kind, retired) })
         const { code, stdout } = await run('smoke.ts', origin, 'acme')
 
         expect(stdout).not.toMatch(/FAIL/)
@@ -175,6 +173,19 @@ describe('smoke script', () => {
         ['a second key that is not a signing key of the bridge', ({ keys }) => ({ keys: [...keys, { kty: 'RSA', kid: 'other', n: 'AQAB', e: 'AQAB' }] })],
     ])('fails when a JWKS key has %s', async (_, edit) => {
         const origin = await tampered(await bridge(await devEnv()), edit)
+        const { code, stdout } = await run('smoke.ts', origin, 'acme')
+
+        expect(code).toBe(1)
+        expect(stdout.match(/^FAIL .*$/gm)).toEqual([expect.stringMatching(/^FAIL GET \/\.well-known\/jwks\.json/)])
+    })
+
+    it.each<[string, (jwks: Jwks) => Jwks]>([
+        ['another ML-DSA parameter set', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ML-DSA-87' })) })],
+        ['an EC algorithm', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, alg: 'ES384' })) })],
+        ['no pub', ({ keys }) => ({ keys: keys.map(({ pub: _, ...key }) => key) })],
+        ['no kid', ({ keys }) => ({ keys: keys.map(({ kid: _, ...key }) => key) })],
+    ])('fails when the JWKS key of an ML-DSA-65 bridge has %s', async (_, edit) => {
+        const origin = await tampered(await bridge({ ...(await devEnv()), SIGNING_KEYS: await signingKeys('ML-DSA-65') }), edit)
         const { code, stdout } = await run('smoke.ts', origin, 'acme')
 
         expect(code).toBe(1)
@@ -198,6 +209,7 @@ describe('smoke script', () => {
             'p, q',
         ],
         ['a symmetric key k', ({ keys }) => ({ keys: [...keys, { kty: 'oct', kid: 'hmac', k: 'c3ltbWV0cmlj' }] }), 'k'],
+        ['the seed of an ML-DSA key, priv', ({ keys }) => ({ keys: [...keys, { kty: 'AKP', alg: 'ML-DSA-65', kid: 'pq', pub: 'cHVi', priv: 'c2VjcmV0LXNlZWQ' }] }), 'priv'],
     ])('fails when a JWKS key holds %s, naming the members and quoting none of them', async (_, edit, members) => {
         const origin = await tampered(await bridge(await devEnv()), edit)
         const { code, stdout } = await run('smoke.ts', origin, 'acme')

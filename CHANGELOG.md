@@ -16,13 +16,20 @@ the version a guide names for a change, such as "0.0.8 or later", is the first o
   with the precise reason as a log code.
 - Phone numbers an IdP stores as a national number and a region, as Casdoor does, joined into E.164 through the
   `phoneRegion` claim mapping, in access tokens and `user-created` events.
-- Access tokens following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with ES256 or ES384.
+- Access tokens following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with ES256, ES384 or
+  ML-DSA-65.
 - **Breaking for verifiers:** the signing key decides the algorithm. `SIGNING_KEYS` takes keys on P-256, which
   sign ES256 as before, and on P-384, which sign ES384; `active` and `retired` may be on different curves, and
   the JWKS publishes each key with its own `alg`. A deployment changes algorithm by rotating to a key on the
   other curve. Nothing changes for a deployment until it does, but every verifier of its tokens and events
   must accept ES384 first, and must require the header's `alg` to be that of the key `kid` names
   ([signing algorithm](docs/api.md#signing-algorithm)).
+- **Breaking for verifiers:** a signing key may be an ML-DSA-65 key (`kty` `AKP`), which signs ML-DSA-65, a
+  post-quantum signature; `active` and `retired` may be of different kinds. On Cloudflare Workers this needs
+  the `webcrypto_modern_algorithms` compatibility flag, which `wrangler.jsonc` now sets. Nothing changes for a
+  deployment until it makes such a key active, but every verifier of its tokens and events must accept
+  ML-DSA-65 first, in a runtime that has it, and every hop to a product must take an `Authorization` header
+  of about 5 KB ([signing algorithm](docs/api.md#signing-algorithm)).
 - User ids derived as UUIDv5 of the IdP issuer and subject, or taken from an administrator-set override.
 - `GET /.well-known/jwks.json`, with retired keys for rotation.
 - `GET /healthz`, with a WebCrypto self-test.

@@ -161,9 +161,9 @@ browser can read the response. Native apps need no entry. WeChat mini programs u
 ## Access token
 
 A JWT following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), with one deviation: it is signed only with
-ES256 or ES384. [RFC 9068 §2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.1) requires authorization
-servers and resource servers to support RS256; the bridge does not offer RS256, and verifiers MUST support
-ES256 and ES384. The token carries no `scope` claim, since the bridge issues no scopes.
+ES256, ES384 or ML-DSA-65. [RFC 9068 §2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.1) requires
+authorization servers and resource servers to support RS256; the bridge does not offer RS256, and verifiers
+MUST support ES256, ES384 and ML-DSA-65. The token carries no `scope` claim, since the bridge issues no scopes.
 
 Header:
 
@@ -171,8 +171,8 @@ Header:
 {"alg": "ES256", "typ": "at+jwt", "kid": "<RFC 7638 thumbprint of the signing key>"}
 ```
 
-`alg` is the algorithm of the deployment's signing key: `ES256` for a P-256 key, `ES384` for a P-384 key
-([signing algorithm](#signing-algorithm)).
+`alg` is the algorithm of the deployment's signing key: `ES256` for a P-256 key, `ES384` for a P-384 key,
+`ML-DSA-65` for an ML-DSA-65 key ([signing algorithm](#signing-algorithm)).
 
 | Claim | Presence | Value |
 |---|---|---|
@@ -196,7 +196,7 @@ The token carries no roles, permissions or groups; authorization stays in each p
 **Verifying an access token.** A product backend checks:
 
 - the signature, against the bridge's [JWKS](#jwks);
-- `alg` is `ES256` or `ES384`, and is the `alg` of the JWKS key that `kid` names
+- `alg` is `ES256`, `ES384` or `ML-DSA-65`, and is the `alg` of the JWKS key that `kid` names
   ([signing algorithm](#signing-algorithm));
 - `typ` is `at+jwt` ([RFC 9068 §4](https://www.rfc-editor.org/rfc/rfc9068#section-4) also allows
   `application/at+jwt`);
@@ -264,33 +264,42 @@ Admin ([Casdoor setup](idp-casdoor.md#user-id-override)).
 
 ```json
 {"keys": [
-  {"kty": "EC", "crv": "P-384", "x": "...", "y": "...", "kid": "...", "alg": "ES384", "use": "sig"},
-  {"kty": "EC", "crv": "P-256", "x": "...", "y": "...", "kid": "...", "alg": "ES256", "use": "sig"}
+  {"kty": "AKP", "alg": "ML-DSA-65", "pub": "...", "kid": "...", "use": "sig"},
+  {"kty": "EC", "crv": "P-384", "x": "...", "y": "...", "kid": "...", "alg": "ES384", "use": "sig"}
 ]}
 ```
 
 The active key comes first, then the retired keys. Only public members are published. `kid` is the key's
-[RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint. A verifier that meets an unknown `kid` should
-fetch the set again, as jose and the server SDK do.
+[RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint: over `crv`, `kty`, `x` and `y` for an EC key,
+over `alg`, `kty` and `pub` for an AKP key. A verifier that meets an unknown `kid` should fetch the set again,
+as jose and the server SDK do.
 
 ### Signing algorithm
 
-A key is on curve `P-256` or `P-384`, and the curve decides the algorithm:
+A key is one of three kinds, and the key decides the algorithm: the curve of an EC key, the `alg` of an AKP
+key.
 
-| `crv` | `alg` | Hash | Signature, `r` then `s` |
-|---|---|---|---|
-| `P-256` | `ES256` | SHA-256 | 64 bytes |
-| `P-384` | `ES384` | SHA-384 | 96 bytes |
+| Key | `alg` | Signature |
+|---|---|---|
+| `kty` `EC`, `crv` `P-256` | `ES256` | ECDSA with SHA-256: 64 bytes, `r` then `s` |
+| `kty` `EC`, `crv` `P-384` | `ES384` | ECDSA with SHA-384: 96 bytes, `r` then `s` |
+| `kty` `AKP`, `alg` `ML-DSA-65` | `ML-DSA-65` | ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) over the signing input, with an empty context: 3309 bytes |
+
+An AKP key is an ML-DSA key: `pub` is its public key, 1952 bytes, base64url without padding.
 
 Access tokens and events are signed with the active key, so with its algorithm. A deployment has no other
-setting for it, and changes algorithm by making a key on the other curve active. While it does, its JWKS
-holds keys of both, as in the example above: tokens of the old key stay valid until they expire.
+setting for it, and changes algorithm by making a key of another kind active. While it does, its JWKS holds
+keys of both, as in the example above: tokens of the old key stay valid until they expire.
 
-A verifier therefore accepts both algorithms, and takes the algorithm from the key, never from the token
-alone: the header's `alg` must be the `alg` of the JWKS key that its `kid` names. A verifier that chose the
-hash from the header and the key from `kid`, each on its own, would check a signature in a way no key was
-meant for. A verifier that accepts only ES256 rejects every token of a deployment once that deployment's
-active key is on P-384.
+A verifier therefore accepts all three algorithms, and takes the algorithm from the key, never from the token
+alone: the header's `alg` must be the `alg` of the JWKS key that `kid` names. A verifier that chose the
+algorithm from the header and the key from `kid`, each on its own, would check a signature in a way no key
+was meant for. A verifier that lacks an algorithm rejects every token of a deployment once that deployment's
+active key signs with it.
+
+An ML-DSA-65 signature makes a token long: an access token is about 5 KB, where one signed with ES384 is about
+0.5 KB, and it travels in the `Authorization` header of every request to a product. Every hop between a client
+and a product must take a header of that size; proxies often stop at 8 KB for one header.
 
 ## Health
 
@@ -302,7 +311,7 @@ The self-test runs once per isolate or process and is cached: ES256 signing and 
 ephemeral key, RS256 verification of a built-in token, a SHA-1 digest and HMAC-SHA256. It makes no network
 requests and does not test IdP availability, webhook authentication or delivery to products. The deployment's
 own signing key is proven when the runtime loads, by signing and verifying with it: a runtime that cannot use
-the key, whatever its curve, fails the load and answers `503`.
+the key, whatever its kind, fails the load and answers `503`.
 
 ## Webhooks
 
@@ -464,8 +473,8 @@ An example payload, for the Clerk source `clerk-acme`, the `svix-id` `msg_2pVYk0
 }
 ```
 
-**Verifying an event.** A product checks the signature against the bridge's JWKS; `alg` is `ES256` or `ES384`
-and is the `alg` of the key that `kid` names ([signing algorithm](#signing-algorithm)); `typ` is
+**Verifying an event.** A product checks the signature against the bridge's JWKS; `alg` is `ES256`, `ES384` or
+`ML-DSA-65` and is the `alg` of the key that `kid` names ([signing algorithm](#signing-algorithm)); `typ` is
 `secevent+jwt`; `iss` equals the deployment's issuer; `aud` equals the product's own id. Events carry no
 `exp`.
 

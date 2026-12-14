@@ -65,6 +65,16 @@ describe('ESA entry', () => {
         expect(failures(logs())).toEqual([])
     })
 
+    // On workerd as well: whether ESA's own runtime has ML-DSA is not known
+    it('serves a deployment whose signing key is an ML-DSA-65 key', async () => {
+        const logs = captureLogs()
+        const mlDsa = await bridgeSigningKeys(0, 'ML-DSA-65')
+        const mlDsaKid = await calculateJwkThumbprint({ kty: 'AKP', alg: 'ML-DSA-65', pub: mlDsa.active.pub! })
+
+        await expectServing(via(context, { ...bindings, SIGNING_KEYS: mlDsa.json }), mlDsaKid, 'ML-DSA-65')
+        expect(failures(logs())).toEqual([])
+    })
+
     it('answers in failure mode for an env given as the second argument, as Workers passes it', async () => {
         const logs = captureLogs()
 

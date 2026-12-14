@@ -7,7 +7,7 @@ import { clerkConfig } from '../../../test/helpers/config'
 import { fakeDeps } from '../../../test/helpers/deps'
 import { fakeFetch } from '../../../test/helpers/fetch'
 import { base64url, clerkClaims, NOW_SEC, signToken } from '../../../test/helpers/idp'
-import { bridgeSigningKeys, idpJwks, rsaKeyPair, type BridgeCurve, type IdpKeyPair } from '../../../test/helpers/keys'
+import { bridgeSigningKeys, idpJwks, rsaKeyPair, type BridgeKeyKind, type IdpKeyPair } from '../../../test/helpers/keys'
 import { CLERK_SECRET, svixSignature } from '../../../test/helpers/webhooks'
 
 // The real bridge of the service's Clerk test deployment: access tokens from its token exchange, event tokens from
@@ -34,10 +34,10 @@ export interface Keys {
     clerk: IdpKeyPair
 }
 
-// The retired key may sit on another curve than the active one, as while a deployment changes its algorithm
-export async function generateKeys(curve: BridgeCurve = 'P-256', retiredCurve: BridgeCurve = curve): Promise<Keys> {
+// The retired key may be of another kind than the active one, as while a deployment changes its algorithm
+export async function generateKeys(kind: BridgeKeyKind = 'P-256', retiredKind: BridgeKeyKind = kind): Promise<Keys> {
     const [bridge, clerk] = await Promise.all([
-        bridgeSigningKeys(1, curve, retiredCurve).then((generated) => importSigningKeys(generated.json)),
+        bridgeSigningKeys(1, kind, retiredKind).then((generated) => importSigningKeys(generated.json)),
         rsaKeyPair({ kid: 'ins_2abcDEFghiJKLmnoPQRstuVWXyz' }),
     ])
     return { bridge, clerk }
@@ -124,7 +124,9 @@ export async function resign(keys: Keys, token: string, edit: Edit): Promise<str
     const payload = edit.payload ?? JSON.stringify(withEdits({ ...decodeJwt(token) }, edit.claims))
     const input = `${base64url(JSON.stringify(header))}.${base64url(payload)}`
     const hash = edit.hash ?? (keys.bridge.alg === 'ES384' ? 'SHA-384' : 'SHA-256')
-    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash }, keys.bridge.privateKey, new TextEncoder().encode(input))
+    // An ML-DSA key signs the input itself: there is no hash to choose
+    const algorithm = keys.bridge.alg === 'ML-DSA-65' ? { name: 'ML-DSA-65' } : { name: 'ECDSA', hash }
+    const signature = await crypto.subtle.sign(algorithm, keys.bridge.privateKey, new TextEncoder().encode(input))
     return `${input}.${base64url(new Uint8Array(signature))}`
 }
 

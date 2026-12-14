@@ -72,6 +72,15 @@ describe('Workers entry', () => {
         await expectServing(viaHandler({ ...bindings, SIGNING_KEYS: p384.json }), p384Kid, 'ES384')
     })
 
+    // Needs the webcrypto_modern_algorithms compatibility flag, which wrangler.jsonc sets
+    it('serves a deployment whose signing key is an ML-DSA-65 key', async () => {
+        captureLogs()
+        const mlDsa = await bridgeSigningKeys(0, 'ML-DSA-65')
+        const mlDsaKid = await calculateJwkThumbprint({ kty: 'AKP', alg: 'ML-DSA-65', pub: mlDsa.active.pub! })
+
+        await expectServing(viaHandler({ ...bindings, SIGNING_KEYS: mlDsa.json }), mlDsaKid, 'ML-DSA-65')
+    })
+
     // As wrangler gives a JSON value under vars
     it('accepts BRIDGE_CONFIG as a JSON object', async () => {
         captureLogs()

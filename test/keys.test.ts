@@ -1,14 +1,16 @@
 import { calculateJwkThumbprint, createLocalJWKSet, jwtVerify, SignJWT } from 'jose'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importSigningKeys, KeyError } from '../src/keys'
-import { bridgeSigningKeys } from './helpers/keys'
+import { bridgeSigningKeys, type BridgeJwk } from './helpers/keys'
 
 // Cases edit the secret into any shape, invalid ones included
 type Doc = Record<string, any>
 
 const MEMBERS = ['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y']
+const AKP_MEMBERS = ['alg', 'kid', 'kty', 'pub', 'use']
 
-function publicPart(jwk: JsonWebKey): JsonWebKey {
+function publicPart(jwk: BridgeJwk): BridgeJwk {
+    if (jwk.kty === 'AKP') return { kty: jwk.kty, alg: jwk.alg!, pub: jwk.pub! }
     return { kty: jwk.kty!, crv: jwk.crv!, x: jwk.x!, y: jwk.y! }
 }
 
@@ -28,7 +30,7 @@ function runsOf(value: string, length = 6): string[] {
 
 function privateValues(doc: unknown): string[] {
     if (typeof doc !== 'object' || doc === null) return []
-    const own = 'd' in doc && typeof doc.d === 'string' ? [doc.d] : []
+    const own = [('d' in doc && doc.d) || undefined, ('priv' in doc && doc.priv) || undefined].filter((value) => typeof value === 'string')
     return [...own, ...Object.values(doc).flatMap(privateValues)]
 }
 
@@ -38,7 +40,13 @@ async function privateJwk(namedCurve: string): Promise<JsonWebKey> {
     return { kty: kty!, crv: crv!, x: x!, y: y!, d: d! }
 }
 
-// The size of a JWS ECDSA signature, r || s, shows which curve signed
+async function mlDsaJwk(name = 'ML-DSA-65'): Promise<BridgeJwk> {
+    const pair = (await crypto.subtle.generateKey({ name }, true, ['sign', 'verify'])) as CryptoKeyPair
+    const { kty, alg, pub, priv } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as BridgeJwk
+    return { kty: kty!, alg: alg!, pub: pub!, priv: priv! }
+}
+
+// The size of a JWS signature shows what signed: r || s of a curve, or an ML-DSA-65 signature
 function signatureBytes(token: string): number {
     const signature = token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')
     return atob(signature).length
@@ -176,7 +184,7 @@ describe('importSigningKeys', () => {
     ] as const)('takes %s, each published with its own algorithm', async (_, curve, alg, retiredCurve, retiredAlg) => {
         const keys = await importSigningKeys((await bridgeSigningKeys(2, curve, retiredCurve)).json)
         expect(keys.alg).toBe(alg)
-        expect(keys.jwks.keys.map(({ crv, alg }) => ({ crv, alg }))).toEqual([
+        expect(keys.jwks.keys.map((key) => ({ crv: key.kty === 'EC' ? key.crv : undefined, alg: key.alg }))).toEqual([
             { crv: curve, alg },
             { crv: retiredCurve, alg: retiredAlg },
             { crv: retiredCurve, alg: retiredAlg },
@@ -199,6 +207,85 @@ describe('importSigningKeys', () => {
         const secret = await bridgeSigningKeys(1, 'P-384')
         const doc = { active: { ...secret.active, alg: 'ES384' }, retired: [{ ...secret.retired[0]!, alg: 'ES384' }] }
         expect((await importSigningKeys(JSON.stringify(doc))).jwks.keys).toHaveLength(2)
+    })
+
+    it('takes an ML-DSA-65 key and signs ML-DSA-65 with it', async () => {
+        const secret = await bridgeSigningKeys(1, 'ML-DSA-65')
+        const keys = await importSigningKeys(secret.json)
+        expect(keys.alg).toBe('ML-DSA-65')
+        expect(keys.privateKey.type).toBe('private')
+        expect(keys.privateKey.extractable).toBe(false)
+        expect(keys.privateKey.usages).toEqual(['sign'])
+        expect(keys.privateKey.algorithm).toMatchObject({ name: 'ML-DSA-65' })
+        expect(keys.jwks).toStrictEqual({
+            keys: await Promise.all(
+                [secret.active, ...secret.retired].map(async (jwk) => ({
+                    kty: 'AKP',
+                    alg: 'ML-DSA-65',
+                    pub: jwk.pub,
+                    kid: await calculateJwkThumbprint(publicPart(jwk)),
+                    use: 'sig',
+                })),
+            ),
+        })
+        for (const key of keys.jwks.keys) expect(Object.keys(key).sort()).toEqual(AKP_MEMBERS)
+        expect(JSON.stringify(keys.jwks)).not.toContain(secret.active.priv)
+        expect(keys.kid).toBe(keys.jwks.keys[0]!.kid)
+
+        const token = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: keys.alg, kid: keys.kid }).sign(keys.privateKey)
+        expect(signatureBytes(token)).toBe(3309)
+        await jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ML-DSA-65'] })
+    })
+
+    // Computed here without jose: for an AKP key the required members are alg, kty and pub
+    it('uses the RFC 7638 thumbprint over alg, kty and pub as the kid of an ML-DSA-65 key', async () => {
+        const secret = await bridgeSigningKeys(0, 'ML-DSA-65')
+        const keys = await importSigningKeys(secret.json)
+        const input = `{"alg":"ML-DSA-65","kty":"AKP","pub":"${secret.active.pub}"}`
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)))
+        const kid = btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        expect(keys.kid).toBe(kid)
+    })
+
+    it('accepts an ML-DSA-65 key whose kid and use agree with the published ones', async () => {
+        const secret = await bridgeSigningKeys(1, 'ML-DSA-65')
+        const retired = secret.retired[0]!
+        const doc = {
+            active: { ...secret.active, kid: await calculateJwkThumbprint(publicPart(secret.active)), use: 'sig', ext: true, key_ops: ['verify'] },
+            retired: [{ ...retired, kid: await calculateJwkThumbprint(publicPart(retired)), use: 'sig' }],
+        }
+        const keys = await importSigningKeys(JSON.stringify(doc))
+        expect(keys.jwks.keys).toHaveLength(2)
+        expect(keys.privateKey.extractable).toBe(false)
+        expect(keys.privateKey.usages).toEqual(['sign'])
+    })
+
+    // The state in the middle of a move to ML-DSA-65, and the way back
+    it.each([
+        ['an ML-DSA-65 active key and P-384 retired keys', 'ML-DSA-65', 'ML-DSA-65', 'P-384', 'ES384'],
+        ['a P-384 active key and ML-DSA-65 retired keys', 'P-384', 'ES384', 'ML-DSA-65', 'ML-DSA-65'],
+        ['an ML-DSA-65 active key and P-256 retired keys', 'ML-DSA-65', 'ML-DSA-65', 'P-256', 'ES256'],
+    ] as const)('takes %s, each published with its own algorithm', async (_, kind, alg, retiredKind, retiredAlg) => {
+        const keys = await importSigningKeys((await bridgeSigningKeys(2, kind, retiredKind)).json)
+        expect(keys.alg).toBe(alg)
+        expect(keys.jwks.keys.map((key) => key.alg)).toEqual([alg, retiredAlg, retiredAlg])
+        expect(keys.jwks.keys.map((key) => key.kty)).toEqual([kind, retiredKind, retiredKind].map((each) => (each === 'ML-DSA-65' ? 'AKP' : 'EC')))
+    })
+
+    it.each([
+        ['a P-384 key', 'an ML-DSA-65 key', 'P-384', 'ML-DSA-65'],
+        ['an ML-DSA-65 key', 'a P-384 key', 'ML-DSA-65', 'P-384'],
+    ] as const)('keeps tokens of %s verifiable after %s replaced it', async (_, __, kind, nextKind) => {
+        const [before, next] = await Promise.all([bridgeSigningKeys(0, kind), bridgeSigningKeys(0, nextKind)])
+        const old = await importSigningKeys(before.json)
+        const token = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: old.alg, kid: old.kid }).sign(old.privateKey)
+        const rotated = await importSigningKeys(JSON.stringify({ active: next.active, retired: [publicPart(before.active)] }))
+        expect(rotated.alg).not.toBe(old.alg)
+        const jwks = createLocalJWKSet(rotated.jwks)
+        const algorithms = ['ES256', 'ES384', 'ML-DSA-65']
+        expect((await jwtVerify(token, jwks, { algorithms })).protectedHeader.alg).toBe(old.alg)
+        const fresh = await new SignJWT({ sub: 'user' }).setProtectedHeader({ alg: rotated.alg, kid: rotated.kid }).sign(rotated.privateKey)
+        expect((await jwtVerify(fresh, jwks, { algorithms })).protectedHeader.alg).toBe(rotated.alg)
     })
 
     it('freezes the published JWKS', async () => {
@@ -225,8 +312,8 @@ describe('importSigningKeys rejections', () => {
         ['an active key that is null', (doc) => ({ ...doc, active: null }), 'SIGNING_KEYS.active: must be a JWK object'],
         ['an active key that is an array', (doc) => ({ ...doc, active: [doc.active] }), 'SIGNING_KEYS.active: must be a JWK object'],
         ['an active key that is a string', (doc) => ({ ...doc, active: JSON.stringify(doc.active) }), 'SIGNING_KEYS.active: must be a JWK object'],
-        ['an active RSA key', (doc) => active(doc, { kty: 'RSA' }), 'SIGNING_KEYS.active: must be an EC key'],
-        ['an active key without kty', (doc) => active(doc, { kty: undefined }), 'SIGNING_KEYS.active: must be an EC key'],
+        ['an active RSA key', (doc) => active(doc, { kty: 'RSA' }), 'SIGNING_KEYS.active: must be an EC or AKP key'],
+        ['an active key without kty', (doc) => active(doc, { kty: undefined }), 'SIGNING_KEYS.active: must be an EC or AKP key'],
         ['an active key on curve secp256k1', (doc) => active(doc, { crv: 'secp256k1' }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
         ['an active P-521 key', async (doc) => ({ ...doc, active: await privateJwk('P-521') }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
         ['an active key without crv', (doc) => active(doc, { crv: undefined }), 'SIGNING_KEYS.active: must use curve P-256 or P-384'],
@@ -278,6 +365,77 @@ describe('importSigningKeys rejections', () => {
             async (doc) => ({ ...doc, active: { ...(await privateJwk('P-384')), d: (await privateJwk('P-384')).d } }),
             'SIGNING_KEYS.active: not a valid P-384 key',
         ],
+        ['an active key of an unknown type', (doc) => active(doc, { kty: 'OKP' }), 'SIGNING_KEYS.active: must be an EC or AKP key'],
+        ['an active EC key with a pub member', (doc) => active(doc, { pub: 'AAAA' }), 'SIGNING_KEYS.active: pub and priv are not allowed in an EC key'],
+        [
+            'an active EC key that also holds the seed of an ML-DSA key',
+            async (doc) => active(doc, { priv: (await mlDsaJwk()).priv }),
+            'SIGNING_KEYS.active: pub and priv are not allowed in an EC key',
+        ],
+        ['an active AKP key without alg', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), alg: undefined } }), 'SIGNING_KEYS.active: alg must be ML-DSA-65 for an AKP key'],
+        ['an active ML-DSA-44 key', async (doc) => ({ ...doc, active: await mlDsaJwk('ML-DSA-44') }), 'SIGNING_KEYS.active: alg must be ML-DSA-65 for an AKP key'],
+        ['an active ML-DSA-87 key', async (doc) => ({ ...doc, active: await mlDsaJwk('ML-DSA-87') }), 'SIGNING_KEYS.active: alg must be ML-DSA-65 for an AKP key'],
+        ['an active AKP key for ES384', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), alg: 'ES384' } }), 'SIGNING_KEYS.active: alg must be ML-DSA-65 for an AKP key'],
+        ['an active AKP key whose alg is __proto__', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), alg: '__proto__' } }), 'SIGNING_KEYS.active: alg must be ML-DSA-65 for an AKP key'],
+        ['an active ML-DSA-65 key without pub', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), pub: undefined } }), 'SIGNING_KEYS.active: pub required'],
+        ['an active ML-DSA-65 key with a numeric pub', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), pub: 1 } }), 'SIGNING_KEYS.active: pub required'],
+        ['an active ML-DSA-65 key without priv', async (doc) => ({ ...doc, active: publicPart(await mlDsaJwk()) }), 'SIGNING_KEYS.active: private key required'],
+        ['an active ML-DSA-65 key with an empty priv', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), priv: '' } }), 'SIGNING_KEYS.active: private key required'],
+        [
+            'an active ML-DSA-65 key with a curve',
+            async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), crv: 'P-384' } }),
+            'SIGNING_KEYS.active: crv, x, y and d are not allowed in an AKP key',
+        ],
+        [
+            'an active ML-DSA-65 key that also holds the d of an EC key',
+            async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), d: doc.active.d } }),
+            'SIGNING_KEYS.active: crv, x, y and d are not allowed in an AKP key',
+        ],
+        ['an active ML-DSA-65 key for encryption', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), use: 'enc' } }), 'SIGNING_KEYS.active: use must be sig'],
+        [
+            'an active ML-DSA-65 kid that is not the thumbprint',
+            async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), kid: 'k1' } }),
+            'SIGNING_KEYS.active: kid must equal the key thumbprint',
+        ],
+        ['an active ML-DSA-65 key with a short pub', async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), pub: 'AAAA' } }), 'SIGNING_KEYS.active: not a valid ML-DSA-65 key'],
+        [
+            'an active ML-DSA-65 key with the pub of an ML-DSA-44 key',
+            async (doc) => ({ ...doc, active: { ...(await mlDsaJwk()), pub: (await mlDsaJwk('ML-DSA-44')).pub } }),
+            'SIGNING_KEYS.active: not a valid ML-DSA-65 key',
+        ],
+        [
+            'an active ML-DSA-65 priv that is not base64url',
+            async (doc) => {
+                const key = await mlDsaJwk()
+                return { ...doc, active: { ...key, priv: `${key.priv!.slice(1)}*` } }
+            },
+            'SIGNING_KEYS.active: not a valid ML-DSA-65 key',
+        ],
+        [
+            'a private ML-DSA-65 key in retired',
+            async (doc) => retired(doc, await mlDsaJwk()),
+            'SIGNING_KEYS.retired[0]: private key not allowed',
+        ],
+        ['a retired ML-DSA-44 key', async (doc) => retired(doc, publicPart(await mlDsaJwk('ML-DSA-44'))), 'SIGNING_KEYS.retired[0]: alg must be ML-DSA-65 for an AKP key'],
+        ['a retired ML-DSA-65 key with a short pub', async (doc) => retired(doc, { ...publicPart(await mlDsaJwk()), pub: 'AAAA' }), 'SIGNING_KEYS.retired[0]: not a valid ML-DSA-65 key'],
+        [
+            'a retired EC key with the seed of an ML-DSA key',
+            async (doc) => retired(doc, { ...doc.retired[0], priv: (await mlDsaJwk()).priv }),
+            'SIGNING_KEYS.retired[0]: private key not allowed',
+        ],
+        [
+            'a retired ML-DSA-65 key with the d of an EC key',
+            async (doc) => retired(doc, { ...publicPart(await mlDsaJwk()), d: doc.active.d }),
+            'SIGNING_KEYS.retired[0]: private key not allowed',
+        ],
+        [
+            'an ML-DSA-65 key listed twice in retired',
+            async (doc) => {
+                const key = publicPart(await mlDsaJwk())
+                return retired(doc, key, key)
+            },
+            'SIGNING_KEYS.retired[1]: repeats an earlier key',
+        ],
         ['retired keys that are not an array', (doc) => ({ ...doc, retired: doc.retired[0] }), 'SIGNING_KEYS.retired: must be an array'],
         ['retired keys that are null', (doc) => ({ ...doc, retired: null }), 'SIGNING_KEYS.retired: must be an array'],
         ['a retired key that is null', (doc) => retired(doc, doc.retired[0], null), 'SIGNING_KEYS.retired[1]: must be a JWK object'],
@@ -294,7 +452,7 @@ describe('importSigningKeys rejections', () => {
             async (doc) => retired(doc, await privateJwk('P-384')),
             'SIGNING_KEYS.retired[0]: private key not allowed',
         ],
-        ['a retired RSA key', (doc) => retired(doc, { kty: 'RSA', n: 'AQAB', e: 'AQAB' }), 'SIGNING_KEYS.retired[0]: must be an EC key'],
+        ['a retired RSA key', (doc) => retired(doc, { kty: 'RSA', n: 'AQAB', e: 'AQAB' }), 'SIGNING_KEYS.retired[0]: must be an EC or AKP key'],
         [
             'a retired kid that is not the thumbprint',
             (doc) => retired(doc, { ...doc.retired[0], kid: 'old' }),
@@ -407,50 +565,72 @@ describe('importSigningKeys faults', () => {
         expect((await importSigningKeys(secret.json)).jwks.keys).toHaveLength(2)
     })
 
-    it('checks a key with the hash of its curve', async () => {
+    it('checks a key with the hash of its curve, and an ML-DSA-65 key with its own algorithm', async () => {
         const sign = vi.spyOn(subtle, 'sign')
         await importSigningKeys((await bridgeSigningKeys()).json)
         await importSigningKeys((await bridgeSigningKeys(0, 'P-384')).json)
-        expect(sign.mock.calls.map(([algorithm]) => algorithm)).toEqual([
-            { name: 'ECDSA', hash: 'SHA-256' },
-            { name: 'ECDSA', hash: 'SHA-384' },
-        ])
+        await importSigningKeys((await bridgeSigningKeys(0, 'ML-DSA-65')).json)
+        expect(sign.mock.calls.map(([algorithm]) => algorithm)).toEqual([{ name: 'ECDSA', hash: 'SHA-256' }, { name: 'ECDSA', hash: 'SHA-384' }, { name: 'ML-DSA-65' }])
     })
 
-    // A runtime without a curve is not a bad key: an operator told "not a valid key" would generate another
-    // one, and another, to no effect
-    describe.each(['P-256', 'P-384'] as const)('on a runtime that cannot use %s', (curve) => {
-        const unsupported = (secret: { active: JsonWebKey }) => new DOMException(`no ${curve} here, key ${secret.active.d}`, 'NotSupportedError')
+    // Unlike a runtime that checks the seed against pub at import
+    it('refuses an ML-DSA-65 seed of another key', async () => {
+        const [secret, owner] = await Promise.all([bridgeSigningKeys(0, 'ML-DSA-65'), bridgeSigningKeys(0, 'ML-DSA-65')])
+        const error = await rejection(JSON.stringify({ active: { ...secret.active, priv: owner.active.priv } }))
+        expect(['SIGNING_KEYS.active: private key does not match pub', 'SIGNING_KEYS.active: not a valid ML-DSA-65 key']).toContain(error.message)
+        for (const run of runsOf(owner.active.priv!)) expect(error.message).not.toContain(run)
+    })
+
+    it('says that an ML-DSA-65 seed does not match pub where the import does not check it', async () => {
+        const [secret, owner] = await Promise.all([bridgeSigningKeys(0, 'ML-DSA-65'), bridgeSigningKeys(0, 'ML-DSA-65')])
+        const importKey = subtle.importKey.bind(subtle)
+        vi.spyOn(subtle, 'importKey').mockImplementation(((format: any, keyData: any, ...rest: any[]) => {
+            const own = format === 'jwk' && keyData.priv === owner.active.priv ? { ...keyData, pub: owner.active.pub } : keyData
+            return (importKey as any)(format, own, ...rest)
+        }) as typeof subtle.importKey)
+        const error = await rejection(JSON.stringify({ active: { ...secret.active, priv: owner.active.priv } }))
+        expect(error.message).toBe('SIGNING_KEYS.active: private key does not match pub')
+        for (const run of runsOf(owner.active.priv!)) expect(error.message).not.toContain(run)
+    })
+
+    // A runtime without a curve or without ML-DSA is not a bad key: an operator told "not a valid key" would
+    // generate another one, and another, to no effect. For ML-DSA-65 it is what a Worker without the
+    // compatibility flag answers.
+    describe.each(['P-256', 'P-384', 'ML-DSA-65'] as const)('on a runtime that cannot use %s', (kind) => {
+        const other = kind === 'P-256' ? 'P-384' : 'P-256'
+        const privatePart = (jwk: BridgeJwk) => (jwk.d ?? jwk.priv)!
+        const isOfKind = (keyData: any) => (kind === 'ML-DSA-65' ? keyData.kty === 'AKP' : keyData.crv === kind)
+        const unsupported = (secret: { active: BridgeJwk }) => new DOMException(`no ${kind} here, key ${privatePart(secret.active)}`, 'NotSupportedError')
 
         it('says so when the import of the key is not supported', async () => {
-            const secret = await bridgeSigningKeys(1, curve)
+            const secret = await bridgeSigningKeys(1, kind)
             vi.spyOn(subtle, 'importKey').mockRejectedValue(unsupported(secret))
             const error = await rejection(secret.json)
-            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${kind} keys`)
             expect(error.cause).toBeUndefined()
-            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+            for (const run of runsOf(privatePart(secret.active))) expect(error.message).not.toContain(run)
         })
 
         it('says so for a retired key too', async () => {
-            const secret = await bridgeSigningKeys(1, curve === 'P-256' ? 'P-384' : 'P-256', curve)
+            const secret = await bridgeSigningKeys(1, other, kind)
             const importKey = subtle.importKey.bind(subtle)
             vi.spyOn(subtle, 'importKey').mockImplementation(((format: any, keyData: any, ...rest: any[]) =>
-                keyData.crv === curve ? Promise.reject(unsupported(secret)) : (importKey as any)(format, keyData, ...rest)) as typeof subtle.importKey)
-            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.retired[0]: this runtime cannot use ${curve} keys`)
+                isOfKind(keyData) ? Promise.reject(unsupported(secret)) : (importKey as any)(format, keyData, ...rest)) as typeof subtle.importKey)
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.retired[0]: this runtime cannot use ${kind} keys`)
         })
 
         it('says so when the key imports but cannot sign', async () => {
-            const secret = await bridgeSigningKeys(0, curve)
-            vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${secret.active.d}`))
+            const secret = await bridgeSigningKeys(0, kind)
+            vi.spyOn(subtle, 'sign').mockRejectedValue(new Error(`cannot sign with ${privatePart(secret.active)}`))
             const error = await rejection(secret.json)
-            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
-            for (const run of runsOf(secret.active.d!)) expect(error.message).not.toContain(run)
+            expect(error.message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${kind} keys`)
+            for (const run of runsOf(privatePart(secret.active))) expect(error.message).not.toContain(run)
         })
 
         it('says so when the key signs but its signature cannot be verified at all', async () => {
-            const secret = await bridgeSigningKeys(0, curve)
+            const secret = await bridgeSigningKeys(0, kind)
             vi.spyOn(subtle, 'verify').mockRejectedValue(new Error('no verify'))
-            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${curve} keys`)
+            expect((await rejection(secret.json)).message).toBe(`SIGNING_KEYS.active: this runtime cannot use ${kind} keys`)
         })
     })
 

@@ -1,9 +1,12 @@
 // Keys are generated per run, so no key material is ever committed
 
+// A JWK as the secret holds it: an EC key, or an AKP key, whose members TypeScript's JsonWebKey lacks
+export type BridgeJwk = JsonWebKey & { pub?: string; priv?: string }
+
 export interface BridgeKeys {
     json: string
-    active: JsonWebKey
-    retired: JsonWebKey[]
+    active: BridgeJwk
+    retired: BridgeJwk[]
 }
 
 export type RsaAlgorithm = 'RS256' | 'RS384' | 'RS512' | 'PS256'
@@ -30,17 +33,25 @@ const RSA: Record<RsaAlgorithm, { name: string; hash: string }> = {
 const CURVES: Record<EcAlgorithm, string> = { ES256: 'P-256', ES384: 'P-384' }
 
 export type BridgeCurve = 'P-256' | 'P-384'
+// What a bridge signing key may be: an EC key on one of two curves, or an ML-DSA-65 key
+export type BridgeKeyKind = BridgeCurve | 'ML-DSA-65'
 
-// An active EC private JWK and `retired` public ones, members limited to what the secret holds. The retired
-// keys may sit on another curve than the active one, as they do while a deployment changes its algorithm.
-export async function bridgeSigningKeys(retired = 0, curve: BridgeCurve = 'P-256', retiredCurve: BridgeCurve = curve): Promise<BridgeKeys> {
-    const active = await exportJwk((await generate({ name: 'ECDSA', namedCurve: curve }, true)).privateKey, EC_PRIVATE)
-    const old = await Promise.all(
-        Array.from({ length: retired }, async () =>
-            exportJwk((await generate({ name: 'ECDSA', namedCurve: retiredCurve }, false)).publicKey, EC_PUBLIC),
-        ),
-    )
+const AKP_PUBLIC = ['kty', 'alg', 'pub'] as const
+const AKP_PRIVATE = [...AKP_PUBLIC, 'priv'] as const
+
+// An active private JWK and `retired` public ones, members limited to what the secret holds. The retired keys
+// may be of another kind than the active one, as they are while a deployment changes its algorithm.
+export async function bridgeSigningKeys(retired = 0, kind: BridgeKeyKind = 'P-256', retiredKind: BridgeKeyKind = kind): Promise<BridgeKeys> {
+    const active = await bridgeJwk(kind, true)
+    const old = await Promise.all(Array.from({ length: retired }, () => bridgeJwk(retiredKind, false)))
     return { json: JSON.stringify({ active, retired: old }), active, retired: old }
+}
+
+async function bridgeJwk(kind: BridgeKeyKind, isPrivate: boolean): Promise<BridgeJwk> {
+    const [algorithm, publicMembers, privateMembers] =
+        kind === 'ML-DSA-65' ? ([{ name: kind }, AKP_PUBLIC, AKP_PRIVATE] as const) : ([{ name: 'ECDSA', namedCurve: kind }, EC_PUBLIC, EC_PRIVATE] as const)
+    const pair = await generate(algorithm, isPrivate)
+    return isPrivate ? exportJwk(pair.privateKey, privateMembers) : exportJwk(pair.publicKey, publicMembers)
 }
 
 // modulusLength below 2048 makes a key the bridge must refuse
@@ -64,7 +75,7 @@ async function idpKeyPair(
     pair: CryptoKeyPair,
     alg: IdpKeyPair['alg'],
     kid: string,
-    members: readonly (keyof JsonWebKey)[],
+    members: readonly (keyof BridgeJwk)[],
 ): Promise<IdpKeyPair> {
     const publicJwk = { ...(await exportJwk(pair.publicKey, members)), kid, alg, use: 'sig' as const }
     return { alg, kid, privateKey: pair.privateKey, publicJwk }
@@ -74,7 +85,7 @@ async function generate(algorithm: SubtleCryptoGenerateKeyAlgorithm, extractable
     return (await crypto.subtle.generateKey(algorithm, extractable, ['sign', 'verify'])) as CryptoKeyPair
 }
 
-async function exportJwk(key: CryptoKey, members: readonly (keyof JsonWebKey)[]): Promise<JsonWebKey> {
-    const jwk = (await crypto.subtle.exportKey('jwk', key)) as JsonWebKey
-    return Object.fromEntries(members.map((member) => [member, jwk[member]])) as unknown as JsonWebKey
+async function exportJwk(key: CryptoKey, members: readonly (keyof BridgeJwk)[]): Promise<BridgeJwk> {
+    const jwk = (await crypto.subtle.exportKey('jwk', key)) as BridgeJwk
+    return Object.fromEntries(members.map((member) => [member, jwk[member]])) as unknown as BridgeJwk
 }

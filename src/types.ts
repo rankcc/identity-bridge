@@ -151,24 +151,36 @@ export interface RuntimeFailure {
     reason: string
 }
 
-export type SigningAlgorithm = 'ES256' | 'ES384'
+export type SigningAlgorithm = 'ES256' | 'ES384' | 'ML-DSA-65'
 export type SigningCurve = 'P-256' | 'P-384'
 
 export interface SigningKeys {
     kid: string
-    // The active key's algorithm, which signs tokens and events. The curve of the key decides it.
+    // The active key's algorithm, which signs tokens and events. The key decides it: its curve, or for an AKP
+    // key its alg.
     alg: SigningAlgorithm
     privateKey: CryptoKey
     jwks: { keys: PublicJwk[] }
 }
 
-export interface PublicJwk {
+export type PublicJwk = EcPublicJwk | AkpPublicJwk
+
+export interface EcPublicJwk {
     kty: 'EC'
     crv: SigningCurve
     x: string
     y: string
     kid: string
-    alg: SigningAlgorithm
+    alg: 'ES256' | 'ES384'
+    use: 'sig'
+}
+
+// An ML-DSA key: for this key type alg is part of the key
+export interface AkpPublicJwk {
+    kty: 'AKP'
+    alg: 'ML-DSA-65'
+    pub: string
+    kid: string
     use: 'sig'
 }
 
