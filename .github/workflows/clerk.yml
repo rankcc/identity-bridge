@@ -18,12 +18,19 @@ permissions:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.key }})
     # The development-instance secret is unavailable to forks and Dependabot.
     if: >-
       (github.event_name != 'pull_request' && github.repository == 'rankcc/identity-bridge') ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'rankcc/identity-bridge' && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The kinds of signing key deployments use: the bridge signs ES384 with one, ML-DSA-65 with the other.
+        # Each run makes its own users, so the two can share the instance at the same time.
+        key: [P-384, ML-DSA-65]
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -47,3 +54,4 @@ jobs:
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_E2E_SECRET_KEY }}
           CLERK_ISSUER: https://verified-monkfish-6997.clerk.accounts.dev
+          E2E_SIGNING_KEY: ${{ matrix.key }}

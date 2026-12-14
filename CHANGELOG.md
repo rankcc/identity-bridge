@@ -54,8 +54,9 @@ the version a guide names for a change, such as "0.0.8 or later", is the first o
   release with their SHA-256.
 - A `Dockerfile` and a multi-architecture image on GitHub Container Registry.
 - Workers Logs turned on by the repository's `wrangler.jsonc`, for the bridge's own log lines only.
-- `scripts/dev-env.ts` gives its local bridge a P-384 signing key, so it signs ES384. The end-to-end scripts
-  give theirs an ML-DSA-65 key, and need a Node whose WebCrypto has ML-DSA.
+- `scripts/dev-env.ts` and the end-to-end scripts give their local bridge a P-384 signing key, so it signs
+  ES384. `E2E_SIGNING_KEY=ML-DSA-65` gives an end-to-end script's bridge an ML-DSA-65 key, which needs a Node
+  whose WebCrypto has ML-DSA; CI runs each script with both.
 - `scripts/smoke.ts`, a post-deploy smoke test; `scripts/deploy-esa.ts`, an ESA deploy through its OpenAPI;
   `scripts/dev-env.ts`, throwaway values for local runs.
 - `scripts/e2e-casdoor.ts`, the bridge against a real Casdoor: the pinned version on changes to the service,

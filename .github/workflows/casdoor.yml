@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   e2e:
-    name: e2e (${{ matrix.casdoor }})
+    name: e2e (${{ matrix.casdoor }}, ${{ matrix.key }})
     if: github.event_name != 'schedule' || github.repository == 'rankcc/identity-bridge'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -26,9 +26,12 @@ jobs:
       fail-fast: false
       matrix:
         casdoor: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned", "latest"]') }}
+        # The kinds of signing key deployments use: the bridge signs ES384 with one, ML-DSA-65 with the other
+        key: [P-384, ML-DSA-65]
     env:
       # Empty selects the script's pinned version, matching docs/idp-casdoor.md.
       IMAGE: ${{ matrix.casdoor == 'latest' && 'casbin/casdoor-all-in-one:latest' || '' }}
+      E2E_SIGNING_KEY: ${{ matrix.key }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
