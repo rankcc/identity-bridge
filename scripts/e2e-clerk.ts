@@ -12,8 +12,14 @@ type Doc = Record<string, any>
 
 const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const BRIDGE_ISSUER = 'https://id.e2e.example'
-// What a deployment may sign with; the bridge started here signs ML-DSA-65
-const BRIDGE_ALGORITHMS = ['ES256', 'ES384', 'ML-DSA-65']
+// The kinds of signing key a deployment may hold, each with the algorithm it signs with. E2E_SIGNING_KEY
+// picks the one of this run's bridge, so that CI runs once for each kind deployments use.
+const KEY_KINDS: Record<string, { alg: string; generate: { name: string; namedCurve?: string } }> = {
+    'P-256': { alg: 'ES256', generate: { name: 'ECDSA', namedCurve: 'P-256' } },
+    'P-384': { alg: 'ES384', generate: { name: 'ECDSA', namedCurve: 'P-384' } },
+    'ML-DSA-65': { alg: 'ML-DSA-65', generate: { name: 'ML-DSA-65' } },
+}
+const KEY_KIND = process.env.E2E_SIGNING_KEY || 'P-384'
 const PRODUCT = 'acme'
 const IDP = 'clerk-acme'
 const CLERK_API = process.env.CLERK_API_URL ?? 'https://api.clerk.com/v1'
@@ -25,6 +31,24 @@ const USER_ID_NAMESPACE = '95c1f512-a23b-48f7-8328-199bb33cc0b4'
 const BAD_CODES = ['jwks_unavailable', 'runtime_unavailable', 'internal_error']
 
 class Mismatch extends Error {}
+
+// The one algorithm tokens and events of this run may carry: a product accepts all three, but verifying with
+// this one alone is what shows the bridge signed with the key it was given
+function signs(): string {
+    if (!Object.hasOwn(KEY_KINDS, KEY_KIND)) throw new Error(`E2E_SIGNING_KEY must be one of ${Object.keys(KEY_KINDS).join(', ')}`)
+    return KEY_KINDS[KEY_KIND]!.alg
+}
+
+// SIGNING_KEYS for the bridge: a new key of this run's kind
+async function bridgeSigningKeys(): Promise<string> {
+    signs()
+    // Node's types do not know ML-DSA yet. Either way this is a key pair, and the JWK has d or priv.
+    const pair = (await crypto.subtle.generateKey(KEY_KINDS[KEY_KIND]!.generate as never, true, ['sign', 'verify'])) as unknown as {
+        privateKey: Parameters<typeof crypto.subtle.exportKey>[1]
+    }
+    const { kty, crv, x, y, d, alg, pub, priv } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as Record<string, unknown>
+    return JSON.stringify({ active: kty === 'AKP' ? { kty, alg, pub, priv } : { kty, crv, x, y, d } })
+}
 
 function expect(condition: boolean, problem: string): asserts condition {
     if (!condition) throw new Mismatch(problem)
@@ -134,11 +158,9 @@ async function main(): Promise<void> {
     if (SECRET.startsWith('sk_live_')) throw new Error('refusing to run against a production instance: use a development instance key (sk_test_...)')
     const issuer = clerkIssuer()
     process.stdout.write(`Clerk ${issuer}\n`)
+    process.stdout.write(`signing key ${KEY_KIND}, so ${signs()}\n`)
 
-    // The newest algorithm a deployment can sign with, so that this run meets it from a real IdP's token on
-    // Node's types do not know the algorithm yet: it gives a key pair, and a JWK with pub and priv
-    const pair = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])) as unknown as { privateKey: Parameters<typeof crypto.subtle.exportKey>[1] }
-    const { kty, alg, pub, priv } = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as Record<string, unknown>
+    const signingKeys = await bridgeSigningKeys()
     const config = {
         issuer: BRIDGE_ISSUER,
         idps: {
@@ -152,7 +174,7 @@ async function main(): Promise<void> {
         products: { [PRODUCT]: { idps: [{ idp: IDP }] } },
     }
     const bridge = spawn(process.execPath, [BUNDLE], {
-        env: { BRIDGE_CONFIG: JSON.stringify(config), SIGNING_KEYS: JSON.stringify({ active: { kty, alg, pub, priv } }), HOST: '127.0.0.1', PORT: '0' },
+        env: { BRIDGE_CONFIG: JSON.stringify(config), SIGNING_KEYS: signingKeys, HOST: '127.0.0.1', PORT: '0' },
         stdio: ['ignore', 'pipe', 'inherit'],
     })
     cleanups.push(() => void bridge.kill())
@@ -180,7 +202,7 @@ async function main(): Promise<void> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc
         expect(response.status === 200, `the exchange is ${response.status} ${JSON.stringify(answer)}`)
-        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: PRODUCT, typ: 'at+jwt', algorithms: BRIDGE_ALGORITHMS })
+        const { payload } = await jwtVerify(answer.access_token as string, bridgeKeys, { issuer: BRIDGE_ISSUER, audience: PRODUCT, typ: 'at+jwt', algorithms: [signs()] })
         return payload
     }
 

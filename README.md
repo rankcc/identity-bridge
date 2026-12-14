@@ -107,7 +107,9 @@ npm run dev         # a local Worker, reading .dev.vars
 `node scripts/dev-env.ts` prints throwaway values on `*.example` hosts for local runs; see
 [deploy-node.md](docs/deploy-node.md#trying-it-locally).
 
-Build with `npm run build:node` before running the IdP integration checks:
+Build with `npm run build:node` before running the IdP integration checks. Each gives its bridge a P-384
+signing key, so it signs ES384; `E2E_SIGNING_KEY=ML-DSA-65` makes it an ML-DSA-65 key, which needs a Node
+whose WebCrypto has ML-DSA. CI runs each check once with either:
 
 - `node scripts/e2e-casdoor.ts [image]`: token exchange, webhook delivery and user write permissions against a
   throwaway Casdoor container configured as in [the setup guide](docs/idp-casdoor.md). Requires Docker and
