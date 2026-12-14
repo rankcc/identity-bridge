@@ -54,8 +54,8 @@ the version a guide names for a change, such as "0.0.8 or later", is the first o
   release with their SHA-256.
 - A `Dockerfile` and a multi-architecture image on GitHub Container Registry.
 - Workers Logs turned on by the repository's `wrangler.jsonc`, for the bridge's own log lines only.
-- `scripts/dev-env.ts` and the end-to-end scripts give their local bridge a P-384 signing key, so it signs
-  ES384: the bridge they start, and whatever verifies its tokens, must be of this version or later.
+- `scripts/dev-env.ts` gives its local bridge a P-384 signing key, so it signs ES384. The end-to-end scripts
+  give theirs an ML-DSA-65 key, and need a Node whose WebCrypto has ML-DSA.
 - `scripts/smoke.ts`, a post-deploy smoke test; `scripts/deploy-esa.ts`, an ESA deploy through its OpenAPI;
   `scripts/dev-env.ts`, throwaway values for local runs.
 - `scripts/e2e-casdoor.ts`, the bridge against a real Casdoor: the pinned version on changes to the service,
@@ -68,8 +68,9 @@ the version a guide names for a change, such as "0.0.8 or later", is the first o
 - `@rankcc/identity-bridge-client`: exchange, in-memory cache, refresh and retries, with a WeChat mini program
   entry point for Casdoor's mini program login.
 - `@rankcc/identity-bridge-server`: verification of access tokens and events, every check fixed, with each
-  profile's `updatedAt`. It accepts ES256 and ES384, whichever the deployment's key says, so a product on it
-  needs only the upgrade before its deployment changes algorithm.
+  profile's `updatedAt`. It accepts ES256, ES384 and ML-DSA-65, whichever the deployment's key says, so a
+  product on it needs only the upgrade before its deployment changes algorithm, and for ML-DSA-65 a runtime
+  that has it.
 - Both published as `@therank/identity-bridge-client` and `@therank/identity-bridge-server` up to 0.0.6; those
   names are deprecated.
 

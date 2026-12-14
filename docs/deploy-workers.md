@@ -18,7 +18,9 @@ npm ci
 
 The repository's `wrangler.jsonc` names the entry, `src/runtimes/workers.ts`, and the compatibility date, turns
 [Workers Logs](#logs) on, and holds nothing deployment-specific: no routes, and `workers_dev` and preview URLs
-off ([configuration][cf-wrangler-config]). Every `wrangler deploy` and `wrangler secret`
+off ([configuration][cf-wrangler-config]). It also sets the compatibility flag `webcrypto_modern_algorithms`,
+which Workers needs for an [ML-DSA-65 signing key](configuration.md#signing-keys); a deployment with an EC
+key does not use it. A custom Wrangler configuration needs the flag before such a key is deployed. Every `wrangler deploy` and `wrangler secret`
 command below passes the Worker's name with `--name`.
 
 ## Configuration and secrets

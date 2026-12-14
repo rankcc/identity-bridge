@@ -1,6 +1,8 @@
 # Deploying on Node
 
-The bridge as an HTTP server on Node 24 or later, in a container or as a plain process. In mainland China this
+The bridge as an HTTP server on Node 24 or later, in a container or as a plain process. An
+[ML-DSA-65 signing key](configuration.md#signing-keys) needs a Node whose WebCrypto has ML-DSA, which early
+Node 24 releases lack. In mainland China this
 suits a deployer who already runs the host of a self-hosted Casdoor: the bridge runs beside it, behind the same
 reverse proxy. [Choosing a runtime](../README.md#choosing-a-runtime) compares the options.
 

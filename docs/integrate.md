@@ -170,12 +170,12 @@ full API.
 
 ### Other languages
 
-Use a JWT library that supports ES256, ES384 and a JWKS, and check, for an access token
+Use a JWT library that supports ES256, ES384, ML-DSA-65 and a JWKS, and check, for an access token
 ([rules](api.md#access-token)):
 
 - the signature verifies with the JWKS key whose `kid` the header names;
-- `alg` is `ES256` or `ES384`, and is the `alg` of that key. A deployment signs with one of the two and may
-  change to the other, so a verifier that accepts only one stops working on that day
+- `alg` is `ES256`, `ES384` or `ML-DSA-65`, and is the `alg` of that key. A deployment signs with one of the
+  three and may change to another, so a verifier that lacks one stops working on that day
   ([signing algorithm](api.md#signing-algorithm));
 - `typ` is `at+jwt` or `application/at+jwt`;
 - `iss` is the bridge's issuer and `aud` the product's id;
@@ -185,9 +185,15 @@ Use a JWT library that supports ES256, ES384 and a JWKS, and check, for an acces
 Configure or implement the `typ` check explicitly. A verifier that also fails to require `exp` could accept
 an event as an access token that never expires ([why](api.md#access-token)).
 
+ML-DSA-65 is a post-quantum signature, and not every JWT library has it yet. A verifier without it works
+for a deployment that signs with ES256 or ES384, and rejects every token once the deployment signs with
+ML-DSA-65, so the operator of the deployment has to know before
+[changing the algorithm](configuration.md#changing-the-algorithm). A token signed with ML-DSA-65 is about
+5 KB: whatever stands in front of the backend must take an `Authorization` header of that size.
+
 #### Go
 
-With the standard library only, Go 1.25 or later:
+With the standard library only. Go 1.27 or later, for `crypto/mldsa`:
 
 ```go
 package bridge
@@ -195,6 +201,7 @@ package bridge
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -211,7 +218,13 @@ import (
 
 var userID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// The curve of a key decides its algorithm. A deployment signs with one and may change to the other.
+// A key decides its algorithm: the curve of an EC key, the alg of an AKP key. A deployment signs with one
+// and may change to another.
+type signingKey struct {
+	alg    string
+	verify func(input, signature []byte) bool
+}
+
 var curves = map[string]struct {
 	alg    string
 	curve  elliptic.Curve
@@ -222,11 +235,39 @@ var curves = map[string]struct {
 	"P-384": {"ES384", elliptic.P384(), 48, func(b []byte) []byte { d := sha512.Sum384(b); return d[:] }},
 }
 
-type signingKey struct {
-	alg    string
-	public *ecdsa.PublicKey
-	size   int
-	digest func([]byte) []byte
+func ecKey(crv, alg, x64, y64 string) (signingKey, bool) {
+	spec, known := curves[crv]
+	x, errX := base64.RawURLEncoding.DecodeString(x64)
+	y, errY := base64.RawURLEncoding.DecodeString(y64)
+	if !known || alg != spec.alg || errX != nil || errY != nil || len(x) != spec.size || len(y) != spec.size {
+		return signingKey{}, false
+	}
+	public, err := ecdsa.ParseUncompressedPublicKey(spec.curve, append(append([]byte{4}, x...), y...))
+	if err != nil {
+		return signingKey{}, false
+	}
+	return signingKey{spec.alg, func(input, signature []byte) bool {
+		if len(signature) != 2*spec.size {
+			return false
+		}
+		r, s := new(big.Int).SetBytes(signature[:spec.size]), new(big.Int).SetBytes(signature[spec.size:])
+		return ecdsa.Verify(public, spec.digest(input), r, s)
+	}}, true
+}
+
+// An ML-DSA-65 key signs the input itself, with an empty context
+func mlDSAKey(alg, pub64 string) (signingKey, bool) {
+	pub, err := base64.RawURLEncoding.DecodeString(pub64)
+	if alg != "ML-DSA-65" || err != nil {
+		return signingKey{}, false
+	}
+	public, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pub)
+	if err != nil {
+		return signingKey{}, false
+	}
+	return signingKey{alg, func(input, signature []byte) bool {
+		return mldsa.Verify(public, input, signature, nil) == nil
+	}}, true
 }
 
 // Verifier checks the bridge's access tokens and event tokens for one product.
@@ -299,11 +340,10 @@ func (v *Verifier) verify(token, typ string) (*Claims, error) {
 		return nil, errors.New("wrong algorithm")
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(signature) != 2*key.size {
+	if err != nil {
 		return nil, errors.New("malformed signature")
 	}
-	r, s := new(big.Int).SetBytes(signature[:key.size]), new(big.Int).SetBytes(signature[key.size:])
-	if !ecdsa.Verify(key.public, key.digest([]byte(parts[0]+"."+parts[1])), r, s) {
+	if !key.verify([]byte(parts[0]+"."+parts[1]), signature) {
 		return nil, errors.New("bad signature")
 	}
 	var claims Claims
@@ -341,22 +381,23 @@ func (v *Verifier) key(kid string) (signingKey, error) {
 		return signingKey{}, fmt.Errorf("JWKS answered %d", response.StatusCode)
 	}
 	var set struct {
-		Keys []struct{ Kty, Crv, X, Y, Kid, Alg string }
+		Keys []struct{ Kty, Crv, X, Y, Kid, Alg, Pub string }
 	}
 	if err := json.NewDecoder(response.Body).Decode(&set); err != nil {
 		return signingKey{}, err
 	}
 	keys := map[string]signingKey{}
 	for _, jwk := range set.Keys {
-		spec, known := curves[jwk.Crv]
-		x, errX := base64.RawURLEncoding.DecodeString(jwk.X)
-		y, errY := base64.RawURLEncoding.DecodeString(jwk.Y)
-		if !known || jwk.Kty != "EC" || jwk.Alg != spec.alg || errX != nil || errY != nil || len(x) != spec.size || len(y) != spec.size {
-			continue
+		var key signingKey
+		var usable bool
+		switch jwk.Kty {
+		case "EC":
+			key, usable = ecKey(jwk.Crv, jwk.Alg, jwk.X, jwk.Y)
+		case "AKP":
+			key, usable = mlDSAKey(jwk.Alg, jwk.Pub)
 		}
-		public, err := ecdsa.ParseUncompressedPublicKey(spec.curve, append(append([]byte{4}, x...), y...))
-		if err == nil {
-			keys[jwk.Kid] = signingKey{spec.alg, public, spec.size, spec.digest}
+		if usable {
+			keys[jwk.Kid] = key
 		}
 	}
 	v.keys, v.fetched = keys, time.Now()
@@ -404,6 +445,9 @@ func unauthorized(w http.ResponseWriter) {
 
 Install [PyJWT with its cryptography dependency](https://pyjwt.readthedocs.io/en/stable/installation.html)
 with `pip install "PyJWT[crypto]>=2.9"`. The code below was run with PyJWT 2.9.0 and 2.15.1.
+
+PyJWT has no ML-DSA as of 2.15.1, so this verifier is for a deployment that signs with ES256 or ES384. It
+rejects every token of a deployment that signs with ML-DSA-65: `PyJWKClient` finds no key it can use.
 
 ```python
 import re

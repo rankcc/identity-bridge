@@ -163,19 +163,26 @@ exchange more often. With the defaults, the client SDK refreshes on the first ca
 
 ## Signing keys
 
-`SIGNING_KEYS` holds the deployment's signing keys. A key is an EC key on curve P-256 or P-384, and its curve
-decides the algorithm: a P-256 key signs ES256, a P-384 key signs ES384
-([signing algorithm](api.md#signing-algorithm)). There is no other setting for the algorithm.
+`SIGNING_KEYS` holds the deployment's signing keys. A key is an EC key on curve P-256 or P-384, or an
+ML-DSA-65 key, and the key decides the algorithm: a P-256 key signs ES256, a P-384 key signs ES384, an
+ML-DSA-65 key signs ML-DSA-65, a post-quantum signature ([signing algorithm](api.md#signing-algorithm)).
+There is no other setting for the algorithm.
 
 ```json
 {"active": {"kty": "EC", "crv": "P-384", "x": "...", "y": "...", "d": "..."}, "retired": [{"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}]}
 ```
 
+```json
+{"active": {"kty": "AKP", "alg": "ML-DSA-65", "pub": "...", "priv": "..."}, "retired": [{"kty": "EC", "crv": "P-384", "x": "...", "y": "..."}]}
+```
+
 - `active` is the private JWK that signs access tokens and events. `retired` is optional, default `[]`: public
-  JWKs, without `d`, that are still published so tokens signed before a rotation keep verifying.
-- `active` and the `retired` keys may be on different curves, as above. That is the state of a deployment
+  JWKs, without `d` or `priv`, that are still published so tokens signed before a rotation keep verifying.
+- An ML-DSA-65 key has the key type `AKP`: `pub` is its public key and `priv` its private seed. For this
+  type `alg` belongs to the key and is required.
+- `active` and the `retired` keys may be of different kinds, as above. That is the state of a deployment
   while it [changes its algorithm](#changing-the-algorithm).
-- `kid`, `alg` and `use` may be left out. If present, `kid` must be the key's
+- `kid` and `use` may be left out, and so may the `alg` of an EC key. If present, `kid` must be the key's
   [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, `alg` must be the algorithm of the key's
   curve and `use` must be `sig`.
 - Any other top-level member is an error, so a misspelled `retired` cannot drop keys silently.
@@ -200,6 +207,30 @@ Use P-384 for a new deployment, unless one of these holds. Then write `"P-256"` 
 - the platform's WebCrypto lacks the curve. The load then fails with the reason
   `SIGNING_KEYS.active: this runtime cannot use P-384 keys`.
 
+An ML-DSA-65 key is generated the same way:
+
+```sh
+umask 077
+node --input-type=module -e '
+const { privateKey } = await crypto.subtle.generateKey({ name: "ML-DSA-65" }, true, ["sign", "verify"])
+const { kty, alg, pub, priv } = await crypto.subtle.exportKey("jwk", privateKey)
+console.log(JSON.stringify({ active: { kty, alg, pub, priv } }))
+' > signing-keys.json
+```
+
+The command needs a Node whose WebCrypto has ML-DSA; an older one fails with `NotSupportedError`. Use such a
+key only when all of these hold:
+
+- the bridge is 0.0.9 or later, on a runtime that has ML-DSA: Cloudflare Workers with the
+  `webcrypto_modern_algorithms` compatibility flag, which the repository's `wrangler.jsonc` sets, or a Node
+  that has it. Otherwise the load fails with the reason
+  `SIGNING_KEYS.active: this runtime cannot use ML-DSA-65 keys`. On Workers the flag is opt-in and Cloudflare
+  says the API behind it may change;
+- everything that verifies the deployment's tokens accepts ML-DSA-65, in a runtime that has it: the server
+  SDK 0.0.9 or later, or a verifier written for it ([integrate.md](integrate.md#other-languages));
+- every hop between clients and each product takes an `Authorization` header of about 5 KB, which is what
+  an access token signed this way is. A token signed with ES384 is about 0.5 KB.
+
 Keep the file out of version control and out of images, and delete it once the deployment holds the keys. A
 rotation needs only the public keys, which the bridge publishes.
 
@@ -207,20 +238,23 @@ rotation needs only the public keys, which the bridge publishes.
 
 1. Generate a new key. This writes two files: `signing-keys.next.json`, the new key with every key the
    deployment publishes now in `retired`, read from its JWKS, and `signing-keys.final.json`, the new key
-   alone. The new key is on the curve of the deployment's active key, unless a curve follows the URL:
+   alone. The new key is of the kind of the deployment's active key, unless `P-256`, `P-384` or `ML-DSA-65`
+   follows the URL:
 
    ```sh
    umask 077
    node --input-type=module -e '
    import { writeFileSync } from "node:fs"
    const { keys } = await (await fetch(`${process.argv[1]}/.well-known/jwks.json`)).json()
-   const namedCurve = process.argv[2] ?? keys[0].crv
-   if (!["P-256", "P-384"].includes(namedCurve)) throw new Error("the curve must be P-256 or P-384")
-   const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve }, true, ["sign", "verify"])
-   const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", privateKey)
-   const retired = keys.map((key) => ({ kty: key.kty, crv: key.crv, x: key.x, y: key.y }))
-   writeFileSync("signing-keys.next.json", JSON.stringify({ active: { kty, crv, x, y, d }, retired }))
-   writeFileSync("signing-keys.final.json", JSON.stringify({ active: { kty, crv, x, y, d } }))
+   const kind = process.argv[2] ?? (keys[0].kty === "AKP" ? keys[0].alg : keys[0].crv)
+   if (!["P-256", "P-384", "ML-DSA-65"].includes(kind)) throw new Error("the key must be P-256, P-384 or ML-DSA-65")
+   const algorithm = kind === "ML-DSA-65" ? { name: kind } : { name: "ECDSA", namedCurve: kind }
+   const { privateKey } = await crypto.subtle.generateKey(algorithm, true, ["sign", "verify"])
+   const { kty, crv, x, y, d, alg, pub, priv } = await crypto.subtle.exportKey("jwk", privateKey)
+   const active = kty === "AKP" ? { kty, alg, pub, priv } : { kty, crv, x, y, d }
+   const retired = keys.map((key) => (key.kty === "AKP" ? { kty: key.kty, alg: key.alg, pub: key.pub } : { kty: key.kty, crv: key.crv, x: key.x, y: key.y }))
+   writeFileSync("signing-keys.next.json", JSON.stringify({ active, retired }))
+   writeFileSync("signing-keys.final.json", JSON.stringify({ active }))
    ' https://id.acme.example
    ```
 
@@ -265,6 +299,36 @@ the key, so nothing was signed with it. Put the previous value back: the keys ar
 case, keep the value `SIGNING_KEYS` had before step 2 until `/healthz` answers `200`.
 
 The same steps with `P-256` change a deployment from ES384 to ES256.
+
+#### To ML-DSA-65
+
+A deployment changes to ML-DSA-65 the same way: the rotation steps, with `ML-DSA-65` after the URL in step 1.
+Four things must be true before step 2, because from that step on every new token is signed with ML-DSA-65
+and is about 5 KB long:
+
+- **Every verifier of the deployment's tokens and events accepts ML-DSA-65**, in what is deployed, and its
+  runtime has the algorithm. A product on the server SDK needs 0.0.9 or later; on Cloudflare Workers it also
+  needs the `webcrypto_modern_algorithms` compatibility flag, and on Node a version whose WebCrypto has
+  ML-DSA. A verifier of its own needs the rule of [integrate.md](integrate.md#other-languages) for all three
+  algorithms. A verifier that lacks it rejects every token from step 2 on.
+- **Every hop to each product takes the longer token.** Send a request with an `Authorization` header of
+  6000 characters to each product, through the address its clients use: it must reach the product, which
+  answers that the token is invalid. A proxy that answers instead, usually with `400` or `431`, has a limit
+  to raise first. Many stop at 8 KB for one header, which is enough.
+- **The deployment runs 0.0.9 or later, on a runtime that has ML-DSA**, as for
+  [generating such a key](#signing-keys).
+- **The smoke test is the one of 0.0.9 or later.** An older `scripts/smoke.ts` does not know the key type.
+
+**Going back after step 2** is a rotation with `P-384` after the URL, as above, for the same reason: the
+ML-DSA-65 key stays published in `retired`. If `/healthz` answers `503` right after step 2 with a reason
+that ends with `this runtime cannot use ML-DSA-65 keys`, the bridge never loaded the key: put the previous
+value back.
+
+One more case exists only here, because ML-DSA on Workers is behind a flag whose API may change. If a
+deployment that has been signing with ML-DSA-65 starts answering `503` with that reason, its runtime no
+longer takes the key. A key set that still holds the ML-DSA-65 key in `retired` would not load either:
+deploy a new P-384 key alone. Tokens signed with the ML-DSA-65 key stop verifying, for at most
+`tokenTtlSeconds`.
 
 ## Webhook secrets
 

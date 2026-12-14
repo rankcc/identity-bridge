@@ -99,7 +99,8 @@ WEBHOOK_SECRET_CASDOOR_ACME=...
 ```
 
 A P-384 key has not been tried on ESA's own runtime yet. If the load fails with a reason that ends with
-`this runtime cannot use P-384 keys`, use a [P-256 key](configuration.md#signing-keys).
+`this runtime cannot use P-384 keys`, use a [P-256 key](configuration.md#signing-keys). An ML-DSA-65 key
+has not been tried there either, and needs ML-DSA in the runtime's WebCrypto.
 
 - Only `BRIDGE_CONFIG`, `SIGNING_KEYS` and `WEBHOOK_SECRET_*` names are accepted, each once and not empty.
 - The value is everything after the first `=`, quotes included. Blank lines and lines starting with `#` are
