@@ -20,8 +20,8 @@ The repository's `wrangler.jsonc` names the entry, `src/runtimes/workers.ts`, an
 [Workers Logs](#logs) on, and holds nothing deployment-specific: no routes, and `workers_dev` and preview URLs
 off ([configuration][cf-wrangler-config]). It also sets the compatibility flag `webcrypto_modern_algorithms`,
 which Workers needs for an [ML-DSA-65 signing key](configuration.md#signing-keys); a deployment with an EC
-key does not use it. A custom Wrangler configuration needs the flag before such a key is deployed. Every `wrangler deploy` and `wrangler secret`
-command below passes the Worker's name with `--name`.
+key does not use it. A custom Wrangler configuration needs the flag before such a key is deployed. Every
+`wrangler deploy` and `wrangler secret` command below passes the Worker's name with `--name`.
 
 ## Configuration and secrets
 
@@ -43,8 +43,8 @@ npx wrangler secret put WEBHOOK_SECRET_CLERK_ACME --name identity-bridge-acme < 
   terminal, and drops trailing whitespace ([source][wrangler-secret-source]), so a file's final newline does no
   harm.
 - Until the secrets are in, the first deploy answers in [failure mode](api.md#failure-mode): `/healthz` is
-  `503`, and a `runtime_load_failed` line names the missing secret. `wrangler deploy --secrets-file` uploads
-  secrets with the code instead ([secrets][cf-secrets]).
+  `503`, and a `runtime_load_failed` line names the first one missing. `wrangler deploy --secrets-file`
+  uploads secrets with the code instead ([secrets][cf-secrets]).
 
 Instead of `--var`, `BRIDGE_CONFIG` can live in a wrangler configuration of your own, under `vars`, as a
 string or as a JSON object ([environment variables][cf-vars]); the Worker accepts both. Keep that file with
@@ -64,7 +64,8 @@ is where the SDKs reach the bridge ([issuer](api.md#issuer)).
   move to the Paid plan if it comes close to the limit.
 - `/token` is public. Limit request rates on the zone with a rate limiting rule ([rate limiting][cf-rate-limit]).
 - Each variable is limited to 5 KB ([limits][cf-limits]); check the serialized `BRIDGE_CONFIG` and `SIGNING_KEYS`,
-  including retired keys during rotation.
+  including retired keys during rotation. Two ML-DSA-65 keys do not fit in one variable
+  ([sizes](configuration.md#sizes)).
 
 ## Logs
 
@@ -76,9 +77,8 @@ Use the same settings in a custom Wrangler configuration:
 "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 ```
 
-On Free, Workers Logs shares the account's daily 0.5 GB ingestion allowance with other Observability products.
-Stored data is queryable for seven days. If the account reaches its allowance, ingestion resumes at 00:00 UTC.
-See [Observability pricing][cf-observability-pricing]. To follow this Worker live, run
+Workers Logs has a daily ingestion allowance and a retention period set by the plan
+([Observability pricing][cf-observability-pricing]). To follow this Worker live, run
 `npx wrangler tail identity-bridge-acme` ([Wrangler tail][cf-tail]).
 
 ## Smoke test
@@ -94,7 +94,7 @@ node scripts/smoke.ts https://id.acme.example acme
 ## Key rotation
 
 Follow [key rotation](configuration.md#rotating-the-signing-key), applying each `SIGNING_KEYS` update with
-`wrangler secret put SIGNING_KEYS --name identity-bridge-acme`. Each update deploys a new Worker version.
+`wrangler secret put SIGNING_KEYS --name identity-bridge-acme`.
 
 ## Upgrading
 

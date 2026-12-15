@@ -64,12 +64,11 @@ bridge maps in the Clerk Dashboard, on the **Sessions** page, under **Customize 
   the other claims, so it always matches them. Every change to a user's email addresses, and every sign-in,
   moves it forward. Without the claim, as in tokens minted before it was added, the token carries no time; the
   bridge logs `"updatedAt": "missing"` and exchanges it anyway.
-- Add the session claim before enabling the bridge's `updatedAt` mapping. Once a product stores a user's
-  timestamp from a webhook, a token without that claim can still authenticate the user, but its profile
-  cannot update the stored row under the [data rules](integrate.md#data-rules).
-- Clerk's session tokens expire after 60 seconds, and `getToken()` returns a valid one, from its cache or newly
-  minted ([`getToken()`][clerk-gettoken]), so a token can be up to a minute old. That is far younger than the
-  default `maxTokenAgeSeconds` of 900; for Clerk, keep it at 60 or more, although the configuration allows 30.
+- Add the session claim before enabling the bridge's `updatedAt` mapping
+  ([claim mapping](configuration.md#claim-mapping)).
+- A Clerk session token is at most a minute old when a client exchanges it ([clients](integrate.md#clerk)), far
+  younger than the default `maxTokenAgeSeconds` of 900; for Clerk, keep it at 60 or more, although the
+  configuration allows 30.
 
 ## Email verification
 
@@ -102,9 +101,8 @@ event, deletions included. Clerk's `user.created` and `user.updated` events carr
 the user's id and, if one is set, `external_id` ([source][clerk-deleted-json]). An override kept in
 `public_metadata` would be missing from the deletion, which would then carry the wrong user id.
 
-During the migration the product binds both IdPs, so neither may map `updatedAt`: turn
-[profile times](api.md#profile-time) off first, products clearing their stored times, and on again once the
-product binds Clerk alone.
+During the migration the product binds both IdPs, so neither may map `updatedAt`
+([user ids](api.md#user-ids)).
 
 ## Webhooks
 
@@ -115,8 +113,8 @@ On the **Webhooks** page of the Clerk Dashboard, select **Add Endpoint** ([setti
   to them only adds requests.
 
 Copy the endpoint's signing secret, `whsec_...` ([webhooks][clerk-webhooks]), into the source's
-[webhook secret](configuration.md#webhook-secrets), `WEBHOOK_SECRET_CLERK_ACME` for the source `clerk-acme`;
-that section also gives the rotation that loses no delivery.
+[webhook secret](configuration.md#webhook-secrets); that section also gives the rotation that loses no
+delivery.
 
 Clerk delivers webhooks through Svix ([webhooks][clerk-webhooks]), which signs each one
 ([verifying][svix-verify]) and retries a delivery not answered with a `2xx`, on a schedule that runs for more
@@ -135,7 +133,6 @@ Clients pass a fresh session token to the bridge: [integrate.md](integrate.md#cl
 [clerk-jwks]: https://clerk.com/docs/guides/sessions/manual-jwt-verification#get-your-instances-public-key
 [clerk-customize]: https://clerk.com/docs/guides/sessions/customize-session-tokens
 [clerk-shortcodes]: https://clerk.com/docs/guides/sessions/jwt-templates#available-shortcodes
-[clerk-gettoken]: https://clerk.com/docs/js-frontend/reference/objects/session#gettoken
 [clerk-azp-change]: https://github.com/clerk/javascript/blob/c9bdae3b0aef91699a73824fecc6726959196ab4/packages/backend/CHANGELOG.md#L489-L493
 [clerk-email-verify]: https://clerk.com/docs/guides/configure/auth-strategies/social-connections/account-linking#email-address-is-unverified-in-clerk
 [clerk-create-user]: https://clerk.com/docs/reference/backend/user/create-user#createuserparams

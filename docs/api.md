@@ -154,8 +154,7 @@ Every `POST` and `OPTIONS` response from `/token` carries `Vary: Origin`; a `405
 
 A browser can send a form-encoded `POST` with only CORS-safelisted headers without a preflight. If it requests
 permission to send a custom header such as `X-Request-ID`, the preflight allows only `Content-Type` and the
-browser blocks the `POST`. For a `POST` that reaches the bridge, `allowedOrigins` controls whether the
-browser can read the response. Native apps need no entry. WeChat mini programs use their
+browser blocks the `POST`. Native apps need no entry. WeChat mini programs use their
 [server domain list][wx-network].
 
 ## Access token
@@ -163,7 +162,7 @@ browser can read the response. Native apps need no entry. WeChat mini programs u
 A JWT following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), with one deviation: it is signed only with
 ES256, ES384 or ML-DSA-65. [RFC 9068 §2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.1) requires
 authorization servers and resource servers to support RS256; the bridge does not offer RS256, and verifiers
-MUST support ES256, ES384 and ML-DSA-65. The token carries no `scope` claim, since the bridge issues no scopes.
+MUST support ES256, ES384 and ML-DSA-65. The token carries no `scope` claim.
 
 Header:
 
@@ -171,8 +170,7 @@ Header:
 {"alg": "ES256", "typ": "at+jwt", "kid": "<RFC 7638 thumbprint of the signing key>"}
 ```
 
-`alg` is the algorithm of the deployment's signing key: `ES256` for a P-256 key, `ES384` for a P-384 key,
-`ML-DSA-65` for an ML-DSA-65 key ([signing algorithm](#signing-algorithm)).
+`alg` is that of the deployment's signing key ([signing algorithm](#signing-algorithm)).
 
 | Claim | Presence | Value |
 |---|---|---|
@@ -223,10 +221,8 @@ was current at that time:
 So for Casdoor it is not a last-update time. Compare it; do not show it as one. For the same reason, times of
 different IdPs do not compare, and an IdP can map one only if every product bound to it is bound to no other IdP
 ([configuration](configuration.md#rules)). The bridge floors a fractional value, and leaves it out, without
-failing the exchange, when the mapped claim is absent, is not a positive finite number, or is later than now plus
-the IdP's `clockToleranceSeconds`. Within one second, two states of a profile can share a time, so the last to
-arrive wins there.
-[integrate.md](integrate.md#data-rules) shows how a product uses it.
+failing the exchange, when the mapped claim is absent, is not a finite number of at least 1, or is later than
+now plus the IdP's `clockToleranceSeconds`. [integrate.md](integrate.md#data-rules) shows how a product uses it.
 
 ## User ids
 
@@ -298,8 +294,8 @@ was meant for. A verifier that lacks an algorithm rejects every token of a deplo
 active key signs with it.
 
 An ML-DSA-65 signature makes a token long: an access token is about 5 KB, where one signed with ES384 is about
-0.5 KB, and it travels in the `Authorization` header of every request to a product. Every hop between a client
-and a product must take a header of that size; proxies often stop at 8 KB for one header.
+0.5 KB, and it travels in the `Authorization` header of every request to a product
+([what to check first](configuration.md#to-ml-dsa-65)).
 
 ## Health
 
@@ -399,9 +395,8 @@ configured to send a secret header ([Casdoor][casdoor-webhooks]).
   ([source][casdoor-self-apis]), so a body from a user who is not an admin can name another user's `id` or
   `properties`. Only an admin of the source's own organization is trusted, since such an admin may write those
   fields anyway. `extendedUser` is `null` unless the webhook's extended user option is on and the caller is a
-  stored user. This trust is only as strong as Casdoor's authorization on the record-producing APIs: on an
-  instance shared by several products, every administrator on the instance is inside each product's trust
-  boundary ([shared instance](idp-casdoor.md#trust-on-a-shared-instance)).
+  stored user. The limits of this trust on an instance shared by several products are in
+  [idp-casdoor.md](idp-casdoor.md#trust-on-a-shared-instance).
 - **Subject.** `object.id`, a non-empty string, else `bad_payload`.
 - **Override.** When the source has a `uidField`: `object.properties[uidField]`. `properties` must then be
   present, as an object or `null` (a user without properties, so no override), else `bad_payload`: a body
@@ -419,9 +414,8 @@ For each product in the source's `products`, the bridge POSTs one [event token](
 concurrently, each with a 5-second timeout, and redirects are not followed. A `2xx` answer is a success; any
 other answer, a `3xx` included, is a failure (`status <n>`).
 
-If every delivery succeeds, the webhook is answered `200`; otherwise `502`. The IdP may redeliver the whole
-webhook according to its retry policy; the bridge has no retry queue. Products already served must discard
-repeated `jti` values.
+The bridge has no retry queue: after a `502` the IdP may redeliver the whole webhook according to its retry
+policy, so products already served receive the same `jti` again.
 
 ## Event token
 
@@ -455,7 +449,7 @@ Header:
 `updated_at` has the access token's meaning ([profile time](#profile-time)) and is compared with it directly. It
 is present when the source's IdP maps `updatedAt`, so that events and tokens carry times together, and when
 the payload gives a valid time: for Clerk, the payload's `data.updated_at`, or its `timestamp` when that is not a
-number, both in milliseconds and floored to seconds; for Casdoor, the record's `createdTime`. It comes from the
+valid time, both in milliseconds and floored to seconds; for Casdoor, the record's `createdTime`. It comes from the
 IdP's payload, so a redelivery carries the same time however late it arrives, unlike `iat`.
 
 An example payload, for the Clerk source `clerk-acme`, the `svix-id` `msg_2pVYk0Example`, and the user
@@ -473,10 +467,8 @@ An example payload, for the Clerk source `clerk-acme`, the `svix-id` `msg_2pVYk0
 }
 ```
 
-**Verifying an event.** A product checks the signature against the bridge's JWKS; `alg` is `ES256`, `ES384` or
-`ML-DSA-65` and is the `alg` of the key that `kid` names ([signing algorithm](#signing-algorithm)); `typ` is
-`secevent+jwt`; `iss` equals the deployment's issuer; `aud` equals the product's own id. Events carry no
-`exp`.
+**Verifying an event.** The checks of an [access token](#access-token), with `typ` `secevent+jwt` and without
+`exp`: events carry none.
 
 **Answering.** A product answers `202`
 ([RFC 8935 §2.2](https://www.rfc-editor.org/rfc/rfc8935#section-2.2)) once the event is durably accepted. A

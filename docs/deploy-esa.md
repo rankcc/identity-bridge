@@ -6,10 +6,10 @@ from the free plan in 2026-11.
 
 ## Activating
 
-Activate a Compute and AI plan for Functions and Pages. In the November test, creating a routine before
-activation returned `ServiceNotOpen`. The Free plan includes 100 Credits per month and
-stops serving when they run out. The quotas below apply to the current plans. Accounts still on a legacy
-plan keep its quotas until migration. See [ESA billing][esa-billing].
+Activate a Compute and AI plan for Functions and Pages. Observed: creating a routine before activation returns
+`ServiceNotOpen`. The Free plan includes 100 Credits per month and stops serving when they run out. The quotas
+below apply to the current plans. Accounts still on a legacy plan keep its quotas until migration. See
+[ESA billing][esa-billing].
 
 ## Deploying
 
@@ -61,7 +61,8 @@ production: code version 1794600000000000000 deployed to 100 percent of requests
 default domain: https://identity-bridge-acme-<account id>.debug.er.aliyun-esa.net
 ```
 
-It exits with `0` once deployed, `1` when a step fails, and `2` for a usage error. It never prints a variable's
+It exits with `0` once deployed, `1` when a step fails, reading the token `--print-access-token` asked for
+included, and `2` for a usage error or a missing AccessKey. It never prints a variable's
 value or the AccessKey: an error gives the API's code and message, and for the call that carries the values only
 its code.
 
@@ -111,24 +112,24 @@ has not been tried there either, and needs ML-DSA in the runtime's WebCrypto.
 
 ESA stores secret variables encrypted and passes all variables to the routine ([variables][esa-variables]).
 
-**Capacity.** ESA lists 16 KB of function variables on Free and 64 KB on Advanced. The November 2026 Free
-test reached 16,384 characters across names and values. Larger totals returned `400019`.
-See [ESA quotas][esa-billing] and [what to count](configuration.md#sizes).
+**Capacity.** ESA lists 16 KB of function variables on Free and 64 KB on Advanced. Observed: 16,384 characters
+across names and values are accepted, and a larger total returns `400019`. See [ESA quotas][esa-billing] and
+[what to count](configuration.md#sizes).
 
 ## Fetch limit and fan-out
 
 Each webhook delivery uses one `fetch` per product. Limit each source's `products` to 10 on Free, 100 on
-Advanced, or the contracted per-request fetch quota on Enterprise. In the November 2026 Free test, the
-eleventh delivery failed on every retry. See [ESA quotas][esa-billing].
+Advanced, or the contracted per-request fetch quota on Enterprise. Observed: an eleventh delivery fails on
+every retry. See [ESA quotas][esa-billing].
 
 ## Default domain and staging
 
 - **Default domain.** A routine's default domain, `<routine>-<account id>.debug.er.aliyun-esa.net`, is for
-  testing only, and since 2026-04 asks for a token ([notice][esa-test-domain]). Observed: it answers `401`
+  testing only, and asks for a token ([notice][esa-test-domain]). Observed: it answers `401`
   without the token, sent as the cookie `esa_er_token`, and the token lasts 60 minutes. `--print-access-token`
   prints it, with the smoke test command.
 
-  The token is a credential: for 60 minutes it opens the default domain, which serves production, to whoever
+  The token is a credential: until it expires it opens the default domain, which serves production, to whoever
   holds it. Keep it out of CI logs and shell history: write the script's output to a file only you can read,
   and pass the token to the smoke test from a file.
 
@@ -169,13 +170,13 @@ routine's log lines. [What the smoke test checks](../README.md#smoke-test).
   `AbortSignal.timeout`, which the bridge uses. Observed: both work, and `AbortSignal.timeout` rejects with an
   error named `Error` rather than `TimeoutError`. JWKS fetches and webhook deliveries have independent
   5-second timers, so their deadlines do not depend on the runtime's abort error name or signal handling.
-  `URL.parse` is missing, and the bridge does not use it.
+  `URL.parse` and `performance` are missing, and the bridge uses neither.
 - **`Vary`.** Observed: ESA adds `Accept-Encoding` to the bridge's `Vary: Origin`, which does no harm.
 
 ## Key rotation
 
 Follow [key rotation](configuration.md#rotating-the-signing-key), updating `SIGNING_KEYS` in the variables
-file and rerunning the deploy script at each step. The script binds each new code version to those variables.
+file and rerunning the deploy script at each step.
 
 ## Upgrading
 

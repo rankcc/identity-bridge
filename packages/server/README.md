@@ -67,11 +67,11 @@ async function events(request: Request): Promise<Response> {
 }
 ```
 
-In `applyOnce`, record the `jti` and apply the change in one transaction so concurrent deliveries cannot
-apply it twice. Return `202` once committed. The bridge accepts any `2xx` and reports other statuses as
-delivery failures to the IdP. Events can arrive out of order or after the user's first request. See the
+`applyOnce` stands for your own code: it records the `jti` and applies the change in one transaction. The
+bridge counts any `2xx` as delivered and reports anything else to the IdP as a failure, so the IdP redelivers.
+See the
 [event handling example](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#consuming-events)
-for deduplication and deletion handling.
+for deduplication, ordering, deletion handling and the RFC 8935 error body a refusal should carry.
 
 ## API
 
@@ -132,15 +132,15 @@ keeps an event, which never expires, from being accepted as an access token.
 Recognized verification failures reject with a `BridgeTokenError`. Its message is
 `bridge token rejected: <reason>`, with no `cause`, token or claims, so it is safe to log.
 
-Invalid options throw from `createVerifier`. Unclassified runtime errors, such as a missing
-`AbortSignal.timeout`, pass through unchanged; the examples above rethrow them.
+Unclassified runtime errors, such as a missing `AbortSignal.timeout`, pass through unchanged; the examples
+above rethrow them.
 
 | `reason` | Meaning |
 |---|---|
 | `missing` | No token: an empty token, or no `Authorization: Bearer` header. |
 | `malformed` | Not a well-formed token, or a time claim that is not a number. |
 | `wrong_algorithm` | Not signed with ES256, ES384 or ML-DSA-65. |
-| `unknown_key` | No single key of the bridge matches the token. |
+| `unknown_key` | No single key of the bridge matches the token's `kid` and `alg`. |
 | `bad_signature` | The signature does not verify. |
 | `expired` | The token expired, beyond the clock tolerance. |
 | `wrong_type` | The wrong kind of token, such as an event given to `verifyAccessToken`. |
@@ -165,7 +165,7 @@ that size.
 
 ## Module format
 
-The package is an ES module only; `import` it. From CommonJS:
+`import` the package. From CommonJS:
 
 - **Node.js**: `require('@rankcc/identity-bridge-server')` works on Node.js 22.12 or newer, through Node's
   support for `require()` of ES modules.

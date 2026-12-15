@@ -67,7 +67,8 @@ encrypted at rest ([environment variables][fc-env]).
 **Size.** Function Compute documents a limit of 4 KB for all environment variables together
 ([environment variables][fc-env]). Observed: `UpdateFunction` accepted up to 32 KiB and refused 33 KiB with
 `Environment variable size is too large (max: 32768, actual: '33792')`. Keep the minified configuration, the
-keys and the secrets within the documented 4 KB; [sizes](configuration.md#sizes) covers what to count. A
+keys and the secrets within the documented 4 KB, of which an ML-DSA-65 key alone takes about 2.7 KB;
+[sizes](configuration.md#sizes) covers what to count. A
 deployment that does not fit needs another runtime: the bridge reads its configuration only from the
 environment.
 
@@ -75,8 +76,8 @@ environment.
 included, to any RAM user allowed the action `fc:GetFunction` on it ([GetFunction][fc-get-function]). Grant
 that action only to the people and roles that deploy the bridge.
 
-Changing a variable updates the function, and new instances load it. Then wait for the update, as below, and
-run the smoke test.
+Changing a variable updates the function, and new instances load it
+([deploying an update](#deploying-an-update)).
 
 ## HTTP trigger and domain
 
@@ -93,8 +94,8 @@ run the smoke test.
 ## Logs
 
 The bridge writes its [log lines](configuration.md#logs) to stdout. Function Compute keeps them only when the
-function's logging names a Simple Log Service project and Logstore; with logging off, nothing is kept
-([logging][fc-logging]). A function created through the API without `logConfig` has none.
+function's logging names a Simple Log Service project and Logstore ([logging][fc-logging]). A function created
+through the API without `logConfig` has none.
 
 ## Cold starts
 
@@ -117,7 +118,6 @@ Observed: a code package function serves the new code at once. [What the smoke t
 ## Key rotation
 
 Follow [key rotation](configuration.md#rotating-the-signing-key), waiting for each function update to complete.
-Allow space for the new private key and all retained public keys within the documented variable limit.
 
 ## Container images
 

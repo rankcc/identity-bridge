@@ -2,13 +2,13 @@
 
 A product integrates the bridge in three places: its clients exchange IdP tokens for bridge access tokens, its
 backend verifies those tokens, and, if it wants lifecycle events, its backend receives them. The TypeScript
-SDKs cover the first two in a few lines; other languages use a standard JWT library and the rules in
-[api.md](api.md).
+SDKs cover the first two in a few lines and verify the events of the third; other languages use a standard JWT
+library and the rules in [api.md](api.md).
 
 | Package | For | Reference |
 |---|---|---|
-| [`@rankcc/identity-bridge-client`](https://www.npmjs.com/package/@rankcc/identity-bridge-client) | Browsers, Node.js 22 or later, JavaScript apps, WeChat mini programs | [README](../packages/client/README.md) |
-| [`@rankcc/identity-bridge-server`](https://www.npmjs.com/package/@rankcc/identity-bridge-server) | Backends on Node.js 22.12 or later, Workers, Deno, Bun | [README](../packages/server/README.md) |
+| [`@rankcc/identity-bridge-client`](https://www.npmjs.com/package/@rankcc/identity-bridge-client) | Browsers, Node.js, WeChat mini programs | [README](../packages/client/README.md) |
+| [`@rankcc/identity-bridge-server`](https://www.npmjs.com/package/@rankcc/identity-bridge-server) | Backends on Node.js, Workers, Deno, Bun | [README](../packages/server/README.md) |
 
 ## Clients
 
@@ -98,26 +98,10 @@ nothing outside memory.
 
 ### WeChat mini programs
 
-Mini programs have no `fetch`. The `wechat` entry point sends requests with `wx.request` and signs the user in
-through Casdoor's mini program code login ([idp-casdoor.md](idp-casdoor.md#wechat-mini-programs)), without any
-client secret:
-
-```js
-const { createBridgeClient } = require('@rankcc/identity-bridge-client')
-const { casdoorMiniProgramIdpToken, wxRequestTransport } = require('@rankcc/identity-bridge-client/wechat')
-
-const bridge = createBridgeClient({
-    url: 'https://id.cn.acme.example',
-    audience: 'acme',
-    getIdpToken: casdoorMiniProgramIdpToken({ casdoorUrl: 'https://casdoor.example', clientId: '<mini program client id>' }),
-    transport: wxRequestTransport,
-})
-```
-
-Each exchange gets a new [`wx.login`](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/login/wx.login.html)
-code. Add the bridge's and Casdoor's domains to the mini program's server domains; both need ICP filing
-([WeChat](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html)). The
-[client README](../packages/client/README.md#wechat-mini-programs) lists the other constraints.
+The `wechat` entry point of the client SDK sends requests with `wx.request` and signs the user in through
+Casdoor's mini program code login ([idp-casdoor.md](idp-casdoor.md#wechat-mini-programs)), without any client
+secret. The [client README](../packages/client/README.md#wechat-mini-programs) has the code and the mini
+program's constraints: server domains, JavaScript version and the npm build.
 
 ### Without the SDK
 
@@ -170,17 +154,9 @@ full API.
 
 ### Other languages
 
-Use a JWT library that supports ES256, ES384, ML-DSA-65 and a JWKS, and check, for an access token
-([rules](api.md#access-token)):
-
-- the signature verifies with the JWKS key whose `kid` the header names;
-- `alg` is `ES256`, `ES384` or `ML-DSA-65`, and is the `alg` of that key. A deployment signs with one of the
-  three and may change to another, so a verifier that lacks one stops working on that day
-  ([signing algorithm](api.md#signing-algorithm));
-- `typ` is `at+jwt` or `application/at+jwt`;
-- `iss` is the bridge's issuer and `aud` the product's id;
-- `exp` is present and in the future, allowing at most 60 seconds of clock skew;
-- `sub` is a user id: a lowercase UUID ([user ids](api.md#user-ids)).
+Use a JWT library that supports ES256, ES384, ML-DSA-65 and a JWKS. Check every rule for an
+[access token](api.md#access-token), require `exp` to be present, and check that `sub` is a user id: a
+lowercase UUID ([user ids](api.md#user-ids)).
 
 Configure or implement the `typ` check explicitly. A verifier that also fails to require `exp` could accept
 an event as an access token that never expires ([why](api.md#access-token)).
@@ -218,8 +194,10 @@ import (
 
 var userID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// A key decides its algorithm: the curve of an EC key, the alg of an AKP key. A deployment signs with one
-// and may change to another.
+// ErrKeysUnavailable wraps a failure to fetch the bridge's keys, which says nothing about the token.
+var ErrKeysUnavailable = errors.New("bridge keys unavailable")
+
+// A key decides its algorithm: the curve of an EC key, the alg of an AKP key
 type signingKey struct {
 	alg    string
 	verify func(input, signature []byte) bool
@@ -374,17 +352,17 @@ func (v *Verifier) key(kid string) (signingKey, error) {
 	client := http.Client{Timeout: 5 * time.Second}
 	response, err := client.Get(url)
 	if err != nil {
-		return signingKey{}, err
+		return signingKey{}, fmt.Errorf("%w: %v", ErrKeysUnavailable, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return signingKey{}, fmt.Errorf("JWKS answered %d", response.StatusCode)
+		return signingKey{}, fmt.Errorf("%w: JWKS answered %d", ErrKeysUnavailable, response.StatusCode)
 	}
 	var set struct {
 		Keys []struct{ Kty, Crv, X, Y, Kid, Alg, Pub string }
 	}
 	if err := json.NewDecoder(response.Body).Decode(&set); err != nil {
-		return signingKey{}, err
+		return signingKey{}, fmt.Errorf("%w: %v", ErrKeysUnavailable, err)
 	}
 	keys := map[string]signingKey{}
 	for _, jwk := range set.Keys {
@@ -428,6 +406,11 @@ func me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, err := verifier.VerifyAccessToken(strings.TrimSpace(token))
+	// Not 401: a client would sign the user out over an outage of the bridge
+	if errors.Is(err, bridge.ErrKeysUnavailable) {
+		http.Error(w, "", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		unauthorized(w)
 		return
@@ -568,8 +551,7 @@ export async function identityEvents(request: Request): Promise<Response> {
 ```
 
 `db` stands for the product's database client, and the SQL is PostgreSQL's. Another database needs its own lock
-on the user id, held until the transaction ends. A `user-created` can also arrive after the user's first
-request, which is why users are created on first sight, below.
+on the user id, held until the transaction ends.
 
 ## Data rules
 
@@ -577,7 +559,8 @@ request, which is why users are created on first sight, below.
   every event. Do not key by email, which can change or be absent, and do not branch on the `idp` claim.
 - **Create users on first sight**, from whichever comes first: an access token or a `user-created` event, unless
   the id has a tombstone (below), checking it under the same lock on the user id as events. Some users produce
-  no `user-created` at all.
+  no `user-created` at all, and some Casdoor deletions no `user-deleted`
+  ([what is not relayed](idp-casdoor.md#what-is-not-relayed)).
 - **Refresh profiles from token claims, keeping the newest.** Tokens include available email, phone, name and
   picture fields; email and phone appear only when verified. For Casdoor users this is the only way profile
   changes arrive. Tokens from several devices and events in any order all carry profiles, so apply one only if
@@ -594,16 +577,9 @@ request, which is why users are created on first sight, below.
   arrival wins, even if it carries the older value. Before removing the `updatedAt` mapping, clear the stored
   timestamps so future profiles can still update those rows. See [claim mapping](configuration.md#claim-mapping).
 - **Keep authorization in the product**, keyed by `sub`. The bridge carries no roles or permissions.
-- **After `user-deleted`**, keep the tombstone: later events for the id change nothing. The bridge does not
-  know about the deletion: it still exchanges an IdP token issued before it until that token expires or is too
-  old, and each access token it issues lives `tokenTtlSeconds`. So refuse tokens for a tombstoned id until the
-  [revocation bound](api.md#processing) has passed since the deletion, about 32 minutes with the defaults. A
+- **After `user-deleted`**, keep the tombstone. The bridge does not know about the deletion and can still
+  issue tokens for the id, so refuse them until the [revocation bound](api.md#processing) has passed since the
+  deletion, about 32 minutes with the defaults. A
   token for the id after that means the IdP signed the user in again, as when a Casdoor user signs up again
   through the same OAuth account, which gives the same id ([idp-casdoor.md](idp-casdoor.md#sign-in-providers)):
   create the user anew and drop the tombstone.
-
-## Casdoor events products do not receive
-
-Use access tokens to discover Casdoor users created outside sign-up and to refresh their profiles. For a
-deletion that produces no event, access ends within the [revocation bound](api.md#processing) once the IdP
-stops issuing tokens. See [which Casdoor actions are relayed](idp-casdoor.md#what-is-not-relayed).

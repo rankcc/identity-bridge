@@ -2,9 +2,8 @@
 
 The bridge as an HTTP server on Node 24 or later, in a container or as a plain process. An
 [ML-DSA-65 signing key](configuration.md#signing-keys) needs a Node whose WebCrypto has ML-DSA, which early
-Node 24 releases lack. In mainland China this
-suits a deployer who already runs the host of a self-hosted Casdoor: the bridge runs beside it, behind the same
-reverse proxy. [Choosing a runtime](../README.md#choosing-a-runtime) compares the options.
+Node 24 releases lack. In mainland China this suits a deployer who already hosts Casdoor
+([beside Casdoor](#beside-casdoor)). [Choosing a runtime](../README.md#choosing-a-runtime) compares the options.
 
 ## Artifacts
 
@@ -25,9 +24,6 @@ Pulling from `ghcr.io` can be slow or fail inside mainland China. There, mirror 
 the mainland, such as Alibaba Cloud Container Registry, or run the bundle on a `node:24-slim` image that a
 mainland registry mirrors.
 
-GitHub publishes a package as private ([GitHub][gh-visibility]). The maintainers make the package public by
-hand; until then, a pull asks for credentials, and the `Dockerfile` or the bundle serves instead.
-
 ### The bundle
 
 ```sh
@@ -37,8 +33,7 @@ sha256sum -c server.mjs.sha256   # on macOS: shasum -a 256 -c server.mjs.sha256
 node server.mjs
 ```
 
-The bundle needs nothing installed beside it, and has the licences of the bridge and of jose in its first
-lines.
+The bundle's first lines hold the bridge's licence notice and jose's licence.
 
 ### Building the image
 
@@ -152,11 +147,6 @@ The server writes JSON lines to stdout, one per request and a few events ([logs]
 {"route":"health","status":200,"ms":3,"outcome":"ok"}
 ```
 
-Collect stdout with the container runtime's logging, such as `docker logs` or the orchestrator's log driver.
-
-Only the Node entry logs [`client_closed`](configuration.md#log-codes), with `status` 499: the connection
-ended before the request was read completely, as when the 30-second request timeout fires.
-
 ## Stopping
 
 On `SIGTERM` or `SIGINT` the server stops accepting connections, logs `{"event":"stopping","signal":"SIGTERM"}`,
@@ -168,14 +158,9 @@ default for `docker stop` ([Docker][docker-stop]), Compose's `stop_grace_period`
 ([Compose][compose-stop]) and Kubernetes' `terminationGracePeriodSeconds` ([Kubernetes][k8s-termination])
 all allow it unless lowered.
 
-## Replicas
-
-Size the deployment for measured token exchange and webhook load. Replicas need the same configuration and
-signing keys, but no shared database; each caches IdP keys independently.
-
 ## Smoke test
 
-After every deploy, from a checkout of the same tag, with Node 24 or later and nothing installed:
+After every deploy, from a checkout of the same tag:
 
 ```sh
 node scripts/smoke.ts https://id.cn.acme.example acme
@@ -207,7 +192,6 @@ node scripts/smoke.ts http://127.0.0.1:8080 acme
 
 `dev.env` also works as `docker run --env-file`. Its values are for local runs and CI only.
 
-[gh-visibility]: https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions
 [node-image-user]: https://github.com/nodejs/docker-node/blob/0a14e46ed10043bb3eb59bee8d9904a6ebea6200/docs/BestPractices.md#non-root-user
 [docker-env-file]: https://docs.docker.com/reference/cli/docker/container/run/#env
 [docker-kvfile]: https://github.com/docker/cli/blob/fdd4b8e5da335e1d0d83d29af5045f57280cd694/pkg/kvfile/kvfile.go#L18-L19

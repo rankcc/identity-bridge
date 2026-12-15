@@ -14,8 +14,8 @@ the version a guide names for a change, such as "0.0.8 or later", is the first o
   for a bridge access token, with an IdP binding per product, an algorithm allowlist, a maximum IdP token age,
   required claim values, client binding, claim mapping and CORS. One error for every rejected subject token,
   with the precise reason as a log code.
-- Phone numbers an IdP stores as a national number and a region, as Casdoor does, joined into E.164 through the
-  `phoneRegion` claim mapping, in access tokens and `user-created` events.
+- Phone numbers an IdP stores as a national number and a region, as Casdoor does, joined into E.164: in access
+  tokens through the `phoneRegion` claim mapping, in `user-created` events from the record's own fields.
 - Access tokens following [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with ES256, ES384 or
   ML-DSA-65.
 - **Breaking for verifiers:** the signing key decides the algorithm. `SIGNING_KEYS` takes keys on P-256, which
