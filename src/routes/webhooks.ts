@@ -71,8 +71,7 @@ export const webhooksRoute: RouteHandler = async (request, runtime, deps, ctx) =
     return answer(ctx, delivered, failed, failed.length === 0 ? undefined : 'delivery_failed')
 }
 
-// Use the same timestamp mapping for tokens and events. Otherwise a product that keeps the newest
-// profile would discard all untimed token profiles after its first timestamped event.
+// Once a product stores a timestamp, untimed profiles can no longer update that user.
 function withTime(event: LifecycleEvent, idp: IdpConfig, deps: Deps, ctx: RouteContext): LifecycleEvent {
     if (event.type === 'user-deleted') return event
     const given = (event.times ?? []).filter((value) => value !== null)
@@ -80,7 +79,7 @@ function withTime(event: LifecycleEvent, idp: IdpConfig, deps: Deps, ctx: RouteC
         const time = profileTime(value, deps.now() / 1000, idp.clockToleranceSeconds)
         if (time !== undefined) return { ...event, profile: { ...event.profile, updatedAt: time } }
     }
-    // invalid is the more telling of the two, so it wins across the events of one request
+    // Prefer invalid over missing when several events share a log entry.
     if (ctx.updatedAt !== 'invalid') ctx.updatedAt = given.length === 0 ? 'missing' : 'invalid'
     return event
 }

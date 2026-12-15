@@ -29,12 +29,12 @@ export interface ClaimMapping {
     email: string
     emailVerified: string | true
     phone: string
-    // Set when the phone claim holds a national number: the claim naming its region, such as CN
+    // Region claim for national phone numbers, e.g. a claim containing CN.
     phoneRegion?: string
     phoneVerified: string | true
     name: string
     picture: string
-    // The claim holding when the token's profile was current; set, it also turns on times in the IdP's events
+    // Mapping a token profile time also enables timestamps on profile events.
     updatedAt?: string
 }
 
@@ -126,7 +126,6 @@ export type OAuthErrorCode =
     | 'temporarily_unavailable'
     | 'server_error'
 
-// The LogLine fields a route fills in as it goes
 export interface RouteContext {
     product?: string
     idp?: string
@@ -156,7 +155,6 @@ export type SigningCurve = 'P-256' | 'P-384'
 
 export interface SigningKeys {
     kid: string
-    // The active key's algorithm, which signs tokens and events
     alg: SigningAlgorithm
     privateKey: CryptoKey
     jwks: { keys: PublicJwk[] }
@@ -198,11 +196,10 @@ export interface Profile {
     phoneNumber?: string
     name?: string
     picture?: string
-    // Whole seconds since the epoch: when the IdP's state of this profile was current
+    // Profile time in whole Unix seconds.
     updatedAt?: number
 }
 
-// Why a profile that should have carried a time does not
 export type TimeStatus = 'missing' | 'invalid'
 
 export type EventType = 'user-created' | 'user-updated' | 'user-deleted'
@@ -213,7 +210,6 @@ export interface LifecycleEvent {
     subject: string
     uid?: unknown
     profile: Profile
-    // Candidate profile times, most preferred first: numbers converted to seconds but not yet checked, other values
-    // as found. The route takes the first usable one.
+    // In preference order. Numeric candidates are in seconds. The route validates each in turn.
     times?: unknown[]
 }

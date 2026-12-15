@@ -3,8 +3,7 @@
     "name": "identity-bridge",
     "main": "src/runtimes/workers.ts",
     "compatibility_date": "2026-10-01",
-    // WebCrypto's ML-DSA, which a deployment needs once its signing key is an ML-DSA-65 key. Opt-in on Workers:
-    // the API follows a draft and may change. A deployment with an EC key does not use it.
+    // Workers requires this opt-in for ML-DSA-65 keys, including retired public keys.
     "compatibility_flags": ["webcrypto_modern_algorithms"],
     "workers_dev": false,
     "preview_urls": false,

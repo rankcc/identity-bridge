@@ -12,8 +12,6 @@ type Doc = Record<string, any>
 
 const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const BRIDGE_ISSUER = 'https://id.e2e.example'
-// The kinds of signing key a deployment may hold, each with the algorithm it signs with. E2E_SIGNING_KEY
-// picks the one of this run's bridge.
 const KEY_KINDS: Record<string, { alg: string; generate: { name: string; namedCurve?: string } }> = {
     'P-256': { alg: 'ES256', generate: { name: 'ECDSA', namedCurve: 'P-256' } },
     'P-384': { alg: 'ES384', generate: { name: 'ECDSA', namedCurve: 'P-384' } },
@@ -27,13 +25,11 @@ const SECRET = process.env.CLERK_SECRET_KEY ?? ''
 const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange'
 // docs/api.md, "User ids"
 const USER_ID_NAMESPACE = '95c1f512-a23b-48f7-8328-199bb33cc0b4'
-// Log codes that mean the bridge could not do its job, none of which this run should produce
 const BAD_CODES = ['jwks_unavailable', 'runtime_unavailable', 'internal_error']
 
 class Mismatch extends Error {}
 
-// The one algorithm access tokens of this run may carry: a product accepts all three, but verifying with
-// this one alone is what shows the bridge signed with the key it was given
+// Pin verification to the expected algorithm so a fallback to another algorithm fails the test.
 function signs(): string {
     if (!Object.hasOwn(KEY_KINDS, KEY_KIND)) throw new Error(`E2E_SIGNING_KEY must be one of ${Object.keys(KEY_KINDS).join(', ')}`)
     return KEY_KINDS[KEY_KIND]!.alg
@@ -64,8 +60,7 @@ async function uuidv5(name: string, namespace: string): Promise<string> {
     return [digits.slice(0, 8), digits.slice(8, 12), digits.slice(12, 16), digits.slice(16, 20), digits.slice(20)].join('-')
 }
 
-// The instance's Frontend API URL, the issuer of its session tokens: from CLERK_ISSUER, or derived from a
-// publishable key, which is the base64 of that host with a trailing '$'.
+// The publishable key encodes the Frontend API host followed by '$' in base64.
 function clerkIssuer(): string {
     const direct = process.env.CLERK_ISSUER
     if (direct) return direct.replace(/\/+$/, '')
@@ -90,16 +85,14 @@ async function clerk(method: string, path: string, body?: Doc): Promise<Doc> {
     } catch {
         // Left as {}, reported below with the raw text
     }
-    // Clerk never echoes the bearer, so the body is safe to show
     if (!response.ok) throw new Error(`${method} ${path} -> ${response.status} ${text.slice(0, 300)}`)
     return doc
 }
 
 const cleanups: (() => void | Promise<void>)[] = []
 
-// A throwaway user on the test instance. Backend-created email addresses are verified automatically, which is
-// what the mapping's "emailVerified": true trusts. The +clerk_test subaddress is Clerk's test address, accepted
-// on a development instance without real delivery; a unique suffix avoids a clash with a user a crashed run left.
+// Clerk verifies backend-created addresses automatically. +clerk_test avoids real delivery,
+// and a unique suffix avoids collisions with users left behind by interrupted runs.
 async function createUser(first: string, last: string, externalId?: string): Promise<Doc> {
     const user = await clerk('POST', '/users', {
         email_address: [`e2e-${first.toLowerCase()}-${hex(4)}+clerk_test@example.com`],
@@ -115,7 +108,7 @@ async function createUser(first: string, last: string, externalId?: string): Pro
     return user
 }
 
-// The session token a client would pass to the bridge, minted without a sign-in, with the Clerk user id, its `sub`
+// Mint a session token without an interactive sign-in.
 async function sessionToken(first: string, last: string, externalId?: string): Promise<{ jwt: string; userId: string }> {
     const user = await createUser(first, last, externalId)
     const session = await clerk('POST', '/sessions', { user_id: user.id })
@@ -195,7 +188,6 @@ async function main(): Promise<void> {
             body: new URLSearchParams({ grant_type: TOKEN_EXCHANGE, subject_token: subjectToken, subject_token_type: 'urn:ietf:params:oauth:token-type:jwt', audience: PRODUCT }),
         })
 
-    // What a product's backend checks of an access token (docs/api.md, "Verifying an access token")
     async function accessClaims(subjectToken: string): Promise<JWTPayload> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc

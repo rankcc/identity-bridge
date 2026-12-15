@@ -18,8 +18,6 @@ const IMAGE = process.argv[2] ?? 'casbin/casdoor-all-in-one:4.29.0'
 const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const CONTAINER = `identity-bridge-e2e-${randomBytes(4).toString('hex')}`
 const BRIDGE_ISSUER = 'https://id.e2e.example'
-// The kinds of signing key a deployment may hold, each with the algorithm it signs with. E2E_SIGNING_KEY
-// picks the one of this run's bridge.
 const KEY_KINDS: Record<string, { alg: string; generate: { name: string; namedCurve?: string } }> = {
     'P-256': { alg: 'ES256', generate: { name: 'ECDSA', namedCurve: 'P-256' } },
     'P-384': { alg: 'ES384', generate: { name: 'ECDSA', namedCurve: 'P-384' } },
@@ -37,13 +35,11 @@ const EVENT = 'urn:identity-bridge:event:'
 const RUN_STARTED = Math.floor(Date.now() / 1000)
 // docs/api.md, "User ids"
 const USER_ID_NAMESPACE = '95c1f512-a23b-48f7-8328-199bb33cc0b4'
-// Log codes that no request of this run may end with: each means the bridge and Casdoor disagree
 const BAD_CODES = ['bad_payload', 'bad_uid', 'bad_webhook_auth', 'delivery_failed', 'jwks_unavailable', 'runtime_unavailable', 'internal_error']
 
 class Mismatch extends Error {}
 
-// The one algorithm tokens and events of this run may carry: a product accepts all three, but verifying with
-// this one alone is what shows the bridge signed with the key it was given
+// Pin verification to the expected algorithm so a fallback to another algorithm fails the test.
 function signs(): string {
     if (!Object.hasOwn(KEY_KINDS, KEY_KIND)) throw new Error(`E2E_SIGNING_KEY must be one of ${Object.keys(KEY_KINDS).join(', ')}`)
     return KEY_KINDS[KEY_KIND]!.alg
@@ -93,7 +89,6 @@ interface Call {
     query?: Record<string, string>
 }
 
-// One Casdoor session, kept by its cookies
 class Session {
     readonly cookies = new Map<string, string>()
 
@@ -282,7 +277,6 @@ async function main(): Promise<void> {
             body: new URLSearchParams({ grant_type: TOKEN_EXCHANGE, subject_token: subjectToken, subject_token_type: 'urn:ietf:params:oauth:token-type:jwt', audience: 'acme' }),
         })
 
-    // What a product's backend checks of an access token (docs/api.md, "Verifying an access token")
     async function accessClaims(subjectToken: string): Promise<JWTPayload> {
         const response = await exchange(subjectToken)
         const answer = (await response.json()) as Doc
@@ -291,7 +285,7 @@ async function main(): Promise<void> {
         return payload
     }
 
-    // ------------------------------------------------------------ Casdoor, as docs/idp-casdoor.md sets it up, but for the webhook
+    // Follow docs/idp-casdoor.md except for the cross-organization webhook below.
 
     await casdoorHealthy()
     if ((await new Session().get('/api/get-init-admin-status')).data === true) {
@@ -450,8 +444,7 @@ async function main(): Promise<void> {
         expect(profile === wanted, `the profile is ${profile}, not ${wanted}`)
     })
 
-    // ------------------------------------------------------------ what users cannot write, on which the override and
-    // "phoneVerified": true rest
+    // The uid override and phoneVerified policy rely on these write restrictions.
 
     const olga = await login('acme', 'olga', USER_PASSWORD)
     const updateSelf = async (change: Doc) => {

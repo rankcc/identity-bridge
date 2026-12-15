@@ -13,8 +13,7 @@ const TYPES = new Map<string, EventType>([
     ['user.deleted', 'user-deleted'],
 ])
 
-// Svix signs `${svix-id}.${svix-timestamp}.${body}` with HMAC-SHA256 and sends every valid signature, two while a
-// secret is rotated, as space-separated `v1,<base64>` entries
+// During secret rotation Svix sends multiple signatures. Accept any matching v1 entry.
 export const clerk: WebhookAdapter = {
     async authenticate(request, rawBody, secret, nowMs) {
         const id = request.headers.get('svix-id')
@@ -41,12 +40,12 @@ export const clerk: WebhookAdapter = {
         if (!idpEventId) throw new BadPayloadError('svix-id is missing')
         const subject = own(data, 'id')
         if (typeof subject !== 'string' || subject === '') throw new BadPayloadError('data.id is not a non-empty string')
-        // Deleted users carry only their id and external_id
+        // A deletion has no profile fields to relay.
         const lifecycle: LifecycleEvent = { idpEventId, type: mapped, subject, profile: mapped === 'user-deleted' ? {} : profile(data) }
         // The configuration allows only external_id as a Clerk uidField. Absent or null means no override.
         if (source.uidField !== undefined && Object.hasOwn(data, 'external_id')) lifecycle.uid = own(data, 'external_id')
         if (mapped !== 'user-deleted') {
-            // Clerk orders user events by updated_at; timestamp, when the event occurred, follows the write
+            // Prefer the user's update time. The event timestamp can be later than the write.
             const times = [own(data, 'updated_at'), own(event, 'timestamp')]
                 .filter((value) => value !== undefined)
                 .map((value) => (typeof value === 'number' ? value / 1000 : value))

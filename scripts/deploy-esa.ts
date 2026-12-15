@@ -20,7 +20,6 @@ const API_VERSION = '2024-09-10'
 const ALGORITHM = 'ACS3-HMAC-SHA256'
 const DEFAULT_ENDPOINT = 'esa.cn-hangzhou.aliyuncs.com'
 const ENVIRONMENTS = ['staging', 'production']
-// ESA's rule for routine names
 const ROUTINE_NAME = /^[a-z][a-z0-9-]+$/
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i
 // A webhook secret is named for its source id in capitals, with _ for -
@@ -33,7 +32,6 @@ const POLL_MS = 2_000
 const RETRIES = 3
 const API_TIMEOUT_MS = 30_000
 const UPLOAD_TIMEOUT_MS = 120_000
-// The file of the code package that the routine runs
 const ENTRY = 'routine/index.js'
 // 1980-01-01, the earliest date a zip entry holds, so that one bundle always gives the same archive
 const DOS_DATE = (1 << 5) | 1
@@ -46,7 +44,6 @@ const ARGUMENT_ERRORS: Record<string, string> = {
 // A message known to quote no variable value and no credential, so that it can be printed
 class DeployError extends Error {}
 
-// No answer in time, or one cut off: a failure that may pass
 class Unanswered extends DeployError {}
 
 class ApiError extends DeployError {
@@ -167,14 +164,11 @@ export function parseVarsFile(text: string): Map<string, string> {
 
 export interface Io {
     fetch(url: string, init: RequestInit): Promise<Response>
-    // Where the AccessKey is read from
     env: Record<string, string | undefined>
     stdout(text: string): void
     stderr(text: string): void
     sleep(ms: number): Promise<void>
-    // A signal that aborts after ms, as AbortSignal.timeout gives
     timeout(ms: number): AbortSignal
-    // In ms, as Date.now gives
     now(): number
 }
 
@@ -187,8 +181,7 @@ interface Options {
     printAccessToken: boolean
 }
 
-// 0 once deployed, 1 when a step fails, reading the access token asked for included, 2 for a usage error or a
-// missing AccessKey
+// Exit codes match docs/deploy-esa.md, including failure to read a requested token after deployment.
 export async function main(args: string[], io: Io): Promise<number> {
     let options: Options
     try {
@@ -230,7 +223,6 @@ function parseOptions(args: string[]): Options {
     return { name, bundle, vars, env, endpoint, printAccessToken }
 }
 
-// 0, or 1 when the deploy is done but the access token asked for could not be read
 async function deploy(options: Options, credentials: Credentials, io: Io): Promise<number> {
     const { name, env } = options
     // Both files first, so that a mistake in either stops the deploy before it changes anything
@@ -267,8 +259,7 @@ async function deploy(options: Options, credentials: Credentials, io: Io): Promi
     return options.printAccessToken && !(await printAccessToken(api, io, name, host, staging)) ? 1 : 0
 }
 
-// The default domain resolves to production, so staging answers only on its own addresses. They only help reach a
-// deploy that is done, so a failure to read them is a warning.
+// Staging needs separate addresses. A lookup failure after deployment warrants only a warning.
 async function printStagingAddresses(api: Api, io: Io, domain: string): Promise<string[]> {
     let answer: Answer
     try {
@@ -291,9 +282,7 @@ async function printStagingAddresses(api: Api, io: Io, domain: string): Promise<
     return addresses
 }
 
-// Only on request: the token opens the default domain to whoever holds it. It goes on a line of its own and never
-// into a command, which a quote in it would break. For staging, given its addresses, the smoke test, which has no
-// --resolve, needs the domain pointed at one of them first.
+// Print the credential separately so quotes in it cannot alter the example command.
 async function printAccessToken(api: Api, io: Io, name: string, domain: string, staging: string[] | undefined): Promise<boolean> {
     let token: string | undefined
     try {
@@ -364,9 +353,7 @@ async function setVariables(api: Api, name: string, env: string, variables: Map<
     }
 }
 
-// The names only, since the answer holds the plain values in clear. A page can hold fewer names than asked for, so
-// the pages run to TotalCount when ESA gives it, and otherwise to a page that adds no name. That also ends the list
-// for a server that gives the same page again.
+// Keep names only. ESA may cap page size or repeat the last page, so stop when no new names appear.
 async function listVariables(api: Api, io: Io, name: string, env: string): Promise<Set<string>> {
     const names = new Set<string>()
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -431,8 +418,7 @@ async function createVersion(api: Api, io: Io, name: string, env: string, bundle
     return version
 }
 
-// A version is Init until its upload is unpacked, then Available. Any other status is a failed build, as ESA's CLI
-// reads it. The wait is bounded by the time spent, the checks' own included, rather than by their number.
+// Include API latency in the deadline. ESA's CLI treats any state except Init or Available as failure.
 async function waitUntilAvailable(api: Api, io: Io, name: string, version: string): Promise<void> {
     const start = io.now()
     let failures = 0
@@ -483,8 +469,7 @@ function client(host: string, credentials: Credentials, io: Io): Api {
         headers.authorization = authorization({ method, host, query, headers, body }, credentials)
         const search = canonicalQuery(query)
         const url = `https://${host}/${search === '' ? '' : `?${search}`}`
-        // The error is never quoted: its message or cause could name anything about the request. A redirect is not
-        // followed, since that would resend the signed request wherever it points.
+        // Errors can expose credentials. Redirects could forward the signed request to another host.
         let response: Response
         let raw: string
         try {

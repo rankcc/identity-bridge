@@ -52,8 +52,7 @@ export async function verifySubjectToken(token: string, product: ProductConfig, 
     return verified
 }
 
-// A missing time is not an error: while a Clerk rollout settles, edge-minted tokens can still carry the claim set
-// from before it, and refusing them would lock users out
+// During a Clerk rollout, older tokens may lack the claim. Keep accepting them without a profile time.
 function addTime(verified: VerifiedSubject, value: unknown, idp: IdpConfig, deps: Deps): void {
     if (value === undefined || value === null) {
         verified.updatedAtStatus = 'missing'
@@ -87,8 +86,7 @@ function boundIdp(product: ProductConfig, config: Config, issuer: string): { bin
 
 async function verifySignature(token: string, idp: IdpConfig, deps: Deps): Promise<JWTPayload> {
     const jwks = remoteJwks(idp, deps.fetch)
-    // A non-finite now would make jose raise a TypeError after fetching keys, which would read as the IdP being
-    // unavailable
+    // A clock error after a JWKS fetch could be misclassified as an IdP outage.
     const now = deps.now()
     if (!Number.isFinite(now)) throw new Error('deps.now() must return a finite number')
     try {

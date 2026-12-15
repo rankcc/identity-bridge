@@ -4,13 +4,10 @@ import type { PublicJwk, SigningAlgorithm, SigningCurve, SigningKeys } from './t
 const SECRET = 'SIGNING_KEYS'
 const ACTIVE = `${SECRET}.active`
 
-// What a signing key can be. The key decides its algorithm and nothing else selects one: the curve of an EC
-// key, the alg of an AKP key.
+// The EC curve or AKP alg determines the signing algorithm.
 interface Kind {
     alg: SigningAlgorithm
-    // How load errors name the kind
     name: string
-    // The WebCrypto algorithm that signs and verifies with such a key
     signing: { name: string; hash?: string }
 }
 
@@ -35,11 +32,11 @@ export class KeyError extends Error {
 interface CheckedKey {
     kind: Kind
     jwk: PublicJwk
-    // The public members that make the key, which are thumbprinted and imported
+    // Only these members contribute to the thumbprint.
     material: JWK
-    // The private member, of the active key alone
+    // Empty for retired keys.
     secret: JWK
-    // What the private member has to match, for the load error
+    // Public member names for mismatch diagnostics.
     matches: string
     publicKey: CryptoKey
 }
@@ -81,7 +78,7 @@ export async function importSigningKeys(json: string): Promise<SigningKeys> {
 
 async function readKey(value: unknown, member: string, isPrivate: boolean): Promise<CheckedKey> {
     if (!isObject(value)) throw new KeyError(member, 'must be a JWK object')
-    // A private member of either key type, before anything else: a retired key must hold none, whatever it is
+    // Reject private material even if it belongs to the other key type.
     if (!isPrivate && (value.d !== undefined || value.priv !== undefined)) throw new KeyError(member, 'private key not allowed')
     const parsed = value.kty === 'EC' ? readEc(value, member, isPrivate) : value.kty === 'AKP' ? readAkp(value, member, isPrivate) : undefined
     if (parsed === undefined) throw new KeyError(member, 'must be an EC or AKP key')
@@ -93,7 +90,7 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
     if (thumbprint === undefined) throw new KeyError(member, invalid(kind))
     if (kid !== undefined && kid !== thumbprint) throw new KeyError(member, 'kid must equal the key thumbprint')
 
-    // Retired keys are imported too, so that a broken one fails the load rather than being published
+    // Validate retired keys before publishing them.
     const publicKey = await importKey(material, kind.alg)
     if (publicKey === UNSUPPORTED) throw new KeyError(member, unsupported(kind))
     if (publicKey === undefined) throw new KeyError(member, invalid(kind))
@@ -118,7 +115,6 @@ function readEc(value: Record<string, unknown>, member: string, isPrivate: boole
     }
 }
 
-// alg is part of an AKP key, so it is required here, where an EC key may leave it out
 function readAkp(value: Record<string, unknown>, member: string, isPrivate: boolean): ParsedKey {
     const { pub, priv } = value
     if (['crv', 'x', 'y', 'd'].some((name) => value[name] !== undefined)) throw new KeyError(member, 'crv, x, y and d are not allowed in an AKP key')
@@ -135,9 +131,8 @@ function readAkp(value: Record<string, unknown>, member: string, isPrivate: bool
     }
 }
 
-// Only the key members are imported, so ext and key_ops in the secret cannot make the key exportable or take
-// away its sign usage. The round trip rejects a private member that does not belong to the public ones, which
-// not every runtime does.
+// Ignore ext and key_ops so the secret cannot override key usage or extractability.
+// Some runtimes import mismatched key pairs, so verify a signature before serving requests.
 async function importPrivateKey({ kind, material, secret, matches, publicKey }: CheckedKey, member: string): Promise<CryptoKey> {
     const privateKey = await importKey({ ...material, ...secret }, kind.alg)
     if (privateKey === UNSUPPORTED) throw new KeyError(member, unsupported(kind))
@@ -148,9 +143,8 @@ async function importPrivateKey({ kind, material, secret, matches, publicKey }: 
     return privateKey
 }
 
-// undefined when the runtime cannot sign or verify with the keys at all: both imported, so the keys are sound
-// and it is the runtime that lacks the algorithm. This is what proves a deployment's own algorithm: the health
-// self-test only covers ES256.
+// Health checks only sign with ES256. Test the deployed algorithm here and distinguish a failed
+// verification (false) from a runtime error (undefined).
 async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey, kind: Kind): Promise<boolean | undefined> {
     try {
         const signature = await crypto.subtle.sign(kind.signing, privateKey, KEY_CHECK)
@@ -162,7 +156,6 @@ async function roundTrip(privateKey: CryptoKey, publicKey: CryptoKey, kind: Kind
 
 const UNSUPPORTED = Symbol('unsupported')
 
-// Said apart from "not a valid key": an operator told the key is bad would only generate another one
 function unsupported(kind: Kind): string {
     return `this runtime cannot use ${kind.name} keys`
 }
@@ -171,10 +164,7 @@ function invalid(kind: Kind): string {
     return `not a valid ${kind.name} key`
 }
 
-// The error, whose text may quote the key, is dropped. Only its name is read, which WebCrypto fixes:
-// NotSupportedError is the runtime lacking the algorithm or the curve, anything else is the key's fault.
-// For ML-DSA that is a Worker without the webcrypto_modern_algorithms compatibility flag, or a Node whose
-// WebCrypto lacks it.
+// WebCrypto error messages can contain key material. Classify unsupported algorithms by name alone.
 async function importKey(jwk: JWK, alg: SigningAlgorithm): Promise<CryptoKey | typeof UNSUPPORTED | undefined> {
     try {
         const key = await importJWK(jwk, alg)
