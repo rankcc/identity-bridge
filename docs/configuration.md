@@ -108,7 +108,7 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 | `idps.*.jwksUri` | yes | An `https` URL with no username or password | |
 | `idps.*.algorithms` | no | A non-empty subset of `RS256`, `RS384`, `RS512`, `PS256`, `ES256`, `ES384`, `EdDSA` | `["RS256", "ES256"]` |
 | `idps.*.maxTokenAgeSeconds` | no | How old an IdP token may be, by its `iat`, 30 to 3600 | `900` |
-| `idps.*.clockToleranceSeconds` | no | Tolerance for `exp`, `nbf` and `iat`, 0 to 300 | `60` |
+| `idps.*.clockToleranceSeconds` | no | Tolerance for `exp`, `nbf`, `iat` and future [profile times](api.md#profile-time), 0 to 300 | `60` |
 | `idps.*.requiredClaims` | no | A non-empty object of claim name to string, number or boolean. Each must equal the token's claim exactly. To require none, omit the key: `{}` is refused | absent |
 | `idps.*.claims` | no | The [claim mapping](#claim-mapping) | see below |
 | `products` | yes | A non-empty object of product records | |
@@ -138,9 +138,10 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 | `phoneVerified` | `phone_number_verified` | A claim name, or the literal `true` |
 | `name` | `name` | The display name |
 | `picture` | `picture` | The avatar URL |
-| `updatedAt` | none | The IdP claim giving the profile time as a NumericDate. Use `updated_at` for [Clerk](idp-clerk.md#session-token) and `iat` for Casdoor. The bridge includes a valid [profile time](api.md#profile-time) in its access tokens and in profiles on user-created and user-updated events. |
+| `updatedAt` | none | Claim supplying [profile time](api.md#profile-time) in Unix seconds. Use `updated_at` for [Clerk](idp-clerk.md#session-token) and `iat` for [Casdoor](idp-casdoor.md#token-format). Also enables [event timestamps](api.md#event-token). |
 
-- A verified flag counts only when the claim's value is the boolean `true`.
+- A named verification claim must be the boolean `true`. A literal `true` in the mapping trusts the
+  IdP's verification policy without checking a claim.
 - An email is kept only when verified and containing `@`. A phone number is kept only when verified and
   matching `^\+[1-9]\d{6,14}$` (E.164). A name is trimmed and dropped when empty. A picture is kept only as an
   `https` URL without userinfo, spaces, control characters or backslashes.
@@ -162,9 +163,8 @@ exchange more often. With the defaults, the client SDK refreshes on the first ca
 
 ## Signing keys
 
-`SIGNING_KEYS` holds the deployment's signing keys. A key is an EC key on curve P-256 or P-384, or an
-ML-DSA-65 key, and the key alone decides the algorithm: ES256, ES384 or ML-DSA-65, a post-quantum signature
-([signing algorithm](api.md#signing-algorithm)).
+The active key in `SIGNING_KEYS` determines the [signing algorithm](api.md#signing-algorithm).
+EC keys use ES256 on P-256 and ES384 on P-384. The bridge also supports ML-DSA-65.
 
 ```json
 {"active": {"kty": "EC", "crv": "P-384", "x": "...", "y": "...", "d": "..."}, "retired": [{"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}]}
@@ -178,14 +178,13 @@ ML-DSA-65 key, and the key alone decides the algorithm: ES256, ES384 or ML-DSA-6
   JWKs, without `d` or `priv`, that are still published so tokens signed before a rotation keep verifying.
 - An ML-DSA-65 key has the key type `AKP`: `pub` is its public key and `priv` its private seed. For this
   type `alg` belongs to the key and is required.
-- `active` and the `retired` keys may be of different kinds, as above. That is the state of a deployment
-  while it [changes its algorithm](#changing-the-algorithm).
-- `kid` and `use` may be left out, and so may the `alg` of an EC key. If present, `kid` must be the key's
-  [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, `alg` must be the algorithm of the key's
-  curve and `use` must be `sig`.
+- The bridge imports every key at startup. During an [algorithm change](#changing-the-algorithm),
+  the runtime must support both active and retired keys. Duplicate key thumbprints fail the load.
+- `kid` and `use` are optional. If supplied, they must be the key's [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638)
+  thumbprint and `sig`, respectively. An EC key's optional `alg` must match its curve.
 - Any other top-level member is an error, so a misspelled `retired` cannot drop keys silently.
 
-Generate a key with Node 24 or later. `umask 077` makes the file readable by you alone:
+Generate a P-384 key with Node 24 or later. Use a new file so `umask 077` restricts access to its owner.
 
 ```sh
 umask 077
@@ -196,14 +195,10 @@ console.log(JSON.stringify({ active: { kty, crv, x, y, d } }))
 ' > signing-keys.json
 ```
 
-Use P-384 for a new deployment, unless one of these holds. Then write `"P-256"` in the command:
+Use `P-256` instead if a verifier accepts only ES256 (including server SDKs before 0.0.8) or if the
+bridge reports `SIGNING_KEYS.active: this runtime cannot use P-384 keys`.
 
-- something that verifies the deployment's tokens accepts ES256 alone, such as a server SDK older than 0.0.8
-  or a verifier written before ES384 was allowed;
-- the platform's WebCrypto lacks the curve. The load then fails with the reason
-  `SIGNING_KEYS.active: this runtime cannot use P-384 keys`.
-
-An ML-DSA-65 key is generated the same way:
+To generate an ML-DSA-65 key, use Node with ML-DSA support in WebCrypto.
 
 ```sh
 umask 077
@@ -214,30 +209,23 @@ console.log(JSON.stringify({ active: { kty, alg, pub, priv } }))
 ' > signing-keys.json
 ```
 
-The command needs a Node whose WebCrypto has ML-DSA; an older one fails with `NotSupportedError`. Use such a
-key only when all of these hold:
+Before deploying ML-DSA-65, check all three requirements.
 
-- the bridge is 0.0.9 or later, on a runtime that has ML-DSA: Cloudflare Workers with the
-  `webcrypto_modern_algorithms` compatibility flag, which the repository's `wrangler.jsonc` sets, or a Node
-  that has it. Otherwise the load fails with the reason
-  `SIGNING_KEYS.active: this runtime cannot use ML-DSA-65 keys`. On Workers the flag is opt-in and Cloudflare
-  says the API behind it may change;
-- everything that verifies the deployment's tokens and events accepts ML-DSA-65, in what is deployed and in a
-  runtime that has it: the server SDK 0.0.9 or later ([its runtimes](../packages/server/README.md#ml-dsa-65)),
-  or a verifier written for it ([integrate.md](integrate.md#other-languages)). A verifier that lacks it
-  rejects every token;
-- every hop between clients and each product takes an `Authorization` header of about 5 KB, which is what
-  an access token signed this way is. A token signed with ES384 is about 0.5 KB.
+- Run bridge 0.0.9 or later with ML-DSA support in WebCrypto. On Workers, keep the opt-in
+  `webcrypto_modern_algorithms` flag set in `wrangler.jsonc` while any ML-DSA-65 key remains.
+- Deploy [server SDK 0.0.9 or later](../packages/server/README.md#ml-dsa-65) or a compatible
+  [custom verifier](integrate.md#other-languages) on a runtime that supports ML-DSA.
+- Allow `Authorization` headers large enough for access tokens of about 5 KB. Check the platform's
+  [variable size limits](#sizes) for key rotation too.
 
-Keep the file out of version control and out of images, and delete it once the deployment holds the keys. A
-rotation needs only the public keys, which the bridge publishes.
+Keep private keys out of version control and images. Delete local copies after a successful rollout.
+The next rotation reads the public keys from the bridge's JWKS.
 
 ### Rotating the signing key
 
-1. Generate a new key. This writes two files: `signing-keys.next.json`, the new key with every key the
-   deployment publishes now in `retired`, read from its JWKS, and `signing-keys.final.json`, the new key
-   alone. The new key is of the kind of the deployment's active key, unless `P-256`, `P-384` or `ML-DSA-65`
-   follows the URL:
+1. Generate a key of the current kind, or pass `P-256`, `P-384` or `ML-DSA-65` after the URL to switch.
+   `signing-keys.next.json` contains the new key and all public keys from the current JWKS in `retired`.
+   `signing-keys.final.json` contains only the new key.
 
    ```sh
    umask 077
@@ -270,56 +258,30 @@ If an HTTP cache sits between verifiers and the bridge, it may serve the previou
 
 ### Changing the algorithm
 
-A deployment changes from ES256 to ES384 by rotating to a key on P-384: the steps above, with `P-384` after
-the URL in step 1. Three things must be true before step 2, because from that step on every new token is
-signed with ES384:
+For ES384, pass `P-384` after the URL in [rotation step 1](#rotating-the-signing-key). For ES256, use
+`P-256`. Before deploying a P-384 key in step 2, verify the following.
 
-- **Every verifier of the deployment's tokens and events accepts ES384**, in what is deployed, not only in
-  what is merged. A product on the server SDK needs 0.0.8 or later. A verifier of its own needs the rule of
-  [integrate.md](integrate.md#other-languages): both algorithms, the one of the key that `kid` names. A
-  verifier that accepts ES256 alone rejects every token from step 2 on, so its product's users are signed
-  out and its events are refused.
-- **The deployment runs 0.0.8 or later.** An older bridge refuses a P-384 key when it loads, and answers
-  `503`.
-- **The smoke test is the one of 0.0.8 or later.** An older `scripts/smoke.ts` asks for an ES256 key in the
-  JWKS, and reports a healthy deployment as failed once step 3 leaves only the P-384 key.
+- The bridge, server SDK and `scripts/smoke.ts` are all 0.0.8 or later. Older bridges cannot load P-384
+  keys. Older smoke tests require an ES256 key and can fail after step 3 removes it.
+- Every deployed verifier accepts ES384 for both tokens and events. [Custom verifiers](integrate.md#other-languages)
+  must check the header's `alg` against the key selected by `kid`.
 
-**Going back after step 2** is another rotation, not a restore: run step 1 again with `P-256` after the URL
-and deploy its `signing-keys.next.json`. The new P-256 key signs from then on, and the P-384 key stays
-published in `retired`, so the tokens and events signed with it keep verifying. Do not put the previous
-`SIGNING_KEYS` value back instead. That would take the P-384 key out of the JWKS at once: clients keep
-presenting the ES384 tokens they hold until those are about to expire, up to `tokenTtlSeconds`, and products
-would reject them all; an event a product has queued would never verify.
-
-One case is different. If `/healthz` answers `503` right after step 2 and the log's reason ends with
-`this runtime cannot use P-384 keys`, the platform's WebCrypto lacks the curve and the bridge never loaded
-the key, so nothing was signed with it. Put the previous value back: the keys are not at fault. For this
-case, keep the value `SIGNING_KEYS` had before step 2 until `/healthz` answers `200`.
-
-The same steps with `P-256` change a deployment from ES384 to ES256.
+**Rollback.** Keep the previous `SIGNING_KEYS` available until the rollout succeeds. If no replica loaded
+or used the new key (for example, all failed with `this runtime cannot use P-384 keys`), restore the
+previous value. If any replica signed with the new key, rotate again to the previous algorithm. Keep the
+new public key in `retired` until outstanding access tokens expire and queued events have been verified.
 
 #### To ML-DSA-65
 
-A deployment changes to ML-DSA-65 the same way: the rotation steps, with `ML-DSA-65` after the URL in step 1.
-From step 2 on every new token is signed with ML-DSA-65, so everything listed for
-[generating such a key](#signing-keys) must be true before that step, and two things more:
+Pass `ML-DSA-65` after the URL in step 1. Before step 2, meet the [key requirements](#signing-keys)
+and use `scripts/smoke.ts` from 0.0.9 or later. Test a 6000-character `Authorization` header through each
+product's public address. The product should receive and reject the invalid token. If a proxy answers
+`400` or `431` first, raise its header limit.
 
-- **Each hop has been tried.** Send a request with an `Authorization` header of 6000 characters to each
-  product, through the address its clients use: it must reach the product, which answers that the token is
-  invalid. A proxy that answers instead, usually with `400` or `431`, has a limit to raise first. Many stop at
-  8 KB for one header, which is enough.
-- **The smoke test is the one of 0.0.9 or later.** An older `scripts/smoke.ts` does not know the key type.
-
-**Going back after step 2** is a rotation with `P-384` after the URL, as above, for the same reason: the
-ML-DSA-65 key stays published in `retired`. If `/healthz` answers `503` right after step 2 with a reason
-that ends with `this runtime cannot use ML-DSA-65 keys`, the bridge never loaded the key: put the previous
-value back.
-
-One more case exists only here, because ML-DSA on Workers is behind a flag whose API may change. If a
-deployment that has been signing with ML-DSA-65 starts answering `503` with that reason, its runtime no
-longer takes the key. A key set that still holds the ML-DSA-65 key in `retired` would not load either:
-deploy a new P-384 key alone. Tokens signed with the ML-DSA-65 key stop verifying, for at most
-`tokenTtlSeconds`.
+To roll back, follow the [same rules](#changing-the-algorithm) with `P-384`. If a runtime loses ML-DSA
+support after signing began, even a retired ML-DSA-65 key will prevent startup. Deploying a P-384 key
+alone restores service but removes the old public keys from the JWKS. Verifiers that refresh their keys
+can then reject outstanding tokens and queued events.
 
 ## Webhook secrets
 
@@ -353,11 +315,10 @@ Check the variable limits for [Function Compute](deploy-fc.md#configuration-and-
 [ESA](deploy-esa.md#variables) or [Workers](deploy-workers.md#limits-and-abuse). For total-size limits, count
 all names and values, including webhook secrets, and leave room for retired public keys during rotation.
 
-An EC key is a few hundred bytes. An ML-DSA-65 key is about 2.7 KB, as the active key and again as a retired
-one, so the key set of a rotation from one ML-DSA-65 key to another is about 5.4 KB. Where a variable cannot
-hold that, as on Workers, such a deployment has two ways to a new key: rotate to a P-384 key and from it to the
-new ML-DSA-65 key, or deploy the new key alone, after which the tokens of the old key are rejected until they
-expire.
+An EC key takes a few hundred bytes. An ML-DSA-65 key takes about 2.7 KB even as a public key.
+Rotating directly between two ML-DSA-65 keys needs about 5.4 KB. If that exceeds the variable limit,
+rotate through P-384, completing step 3 before the second rotation. Deploying the new key alone can
+break verification of outstanding tokens and queued events.
 
 Minify `BRIDGE_CONFIG`, for example with `node -e 'process.stdout.write(JSON.stringify(require("./bridge-config.json")))'`.
 
@@ -365,7 +326,7 @@ Minify `BRIDGE_CONFIG`, for example with `node -e 'process.stdout.write(JSON.str
 
 The bridge writes one JSON line per request:
 
-```json
+```jsonl
 {"route":"token","status":400,"ms":31,"outcome":"rejected","product":"acme","idp":"clerk-acme","code":"too_old"}
 {"route":"webhook","status":200,"ms":184,"outcome":"ok","source":"clerk-acme","idp":"clerk-acme","delivered":1,"failed":0}
 ```
@@ -381,7 +342,7 @@ The bridge writes one JSON line per request:
 | `idp` | The IdP id, once known |
 | `source` | The webhook source id, from the path |
 | `delivered`, `failed` | For webhooks, how many deliveries succeeded and failed |
-| `updatedAt` | `missing` or `invalid` when the IdP maps `updatedAt` but a token, or a relayed `user-created` or `user-updated`, had no usable time. That alone fails nothing: the token or event goes on without a time, and the request's status comes from the rest of it. Absent otherwise |
+| `updatedAt` | `missing` or `invalid` when a mapped profile time is unavailable on a token or a relayed creation or update. The bridge omits the timestamp and continues processing. |
 
 Logs never hold tokens, emails, phone numbers or payload content.
 
@@ -433,7 +394,7 @@ The reason names what failed and never contains secret material. Its forms:
 |---|---|
 | `missing BRIDGE_CONFIG`, `missing SIGNING_KEYS` | The variable is not set or is empty |
 | `config: invalid JSON`, `config: <path>: <problem>` | `BRIDGE_CONFIG` is not JSON, or is invalid at that JSON path, such as `config: products.acme.allowedOrigin: unknown key` |
-| `SIGNING_KEYS...: <problem>` | The keys are invalid, such as `SIGNING_KEYS.active: private key required` or `SIGNING_KEYS.retired[0]: private key not allowed` |
+| `SIGNING_KEYS...: <problem>` | Invalid key document or unsupported algorithm. Check the named member, e.g. `SIGNING_KEYS.active: private key required` or `SIGNING_KEYS.retired[0]: this runtime cannot use ML-DSA-65 keys` |
 | `missing webhook secret for source <id>` | `WEBHOOK_SECRET_<SOURCE>` is not set or is empty |
 | `webhook secret for source <id> has surrounding whitespace` | The secret starts or ends with whitespace, such as a newline |
 | `unexpected error` | Anything else |

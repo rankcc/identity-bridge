@@ -42,17 +42,17 @@ The fields are those of the `CreateFunction` and `UpdateFunction` APIs ([functio
   layer in the function's region. Layer version 2 provides Node.js 24.22.1 under `/opt/nodejs24/bin`,
   matching the Node 24 runtime used to build and test the bridge.
   See [supported custom runtimes][fc-supported-custom], [layers][fc-layers] and the [layer README][fc-layer-readme].
-- **Port.** Function Compute's default listening port is 9000 ([custom runtime][fc-custom-runtime]), and the
-  bridge listens on `PORT`, 8080 by default, so set both. The bridge listens on `0.0.0.0`, as Function Compute
-  requires.
+- **Port.** Set the function's listening port and `PORT` to the same value. Function Compute defaults to
+  9000 ([custom runtime][fc-custom-runtime]) and the bridge to 8080. Keep the bridge's default bind
+  address `0.0.0.0`.
 - **No health check.** Observed: Function Compute's health check probes port 9000 whatever port the function
   sets. Worse, after an update whose new instances fail it, the old instances keep answering, about half a
   second slower, so a broken configuration passes the smoke test until they are reclaimed. Without the check,
   a new instance whose configuration fails to load answers in [failure mode](api.md#failure-mode) at once, and
   the smoke test catches it. Function Compute documents the check without saying which port it probes
   ([health check][fc-health-check]).
-- **Timeout.** The API's default is 3 seconds ([function][fc-function-struct]). A webhook waits up to 5 seconds
-  for each product's answer, so 60 seconds leaves room.
+- **Timeout.** The API defaults to 3 seconds ([function][fc-function-struct]). Webhook deliveries run
+  concurrently with a 5-second timeout each. Set 60 seconds to leave room for startup and signing.
 - **Concurrency.** An instance serves up to `instanceConcurrency` requests at once
   ([concurrency][fc-concurrency]). The bridge mostly waits on the IdP's keys or on products, so one instance
   handles many requests.

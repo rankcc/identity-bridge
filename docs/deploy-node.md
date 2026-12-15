@@ -1,9 +1,8 @@
 # Deploying on Node
 
-The bridge as an HTTP server on Node 24 or later, in a container or as a plain process. An
-[ML-DSA-65 signing key](configuration.md#signing-keys) needs a Node whose WebCrypto has ML-DSA, which early
-Node 24 releases lack. In mainland China this suits a deployer who already hosts Casdoor
-([beside Casdoor](#beside-casdoor)). [Choosing a runtime](../README.md#choosing-a-runtime) compares the options.
+Run the HTTP server in a container or as a Node 24+ process. If `SIGNING_KEYS` includes an active or
+retired [ML-DSA-65 key](configuration.md#signing-keys), choose a Node release with ML-DSA support in
+WebCrypto. Early Node 24 releases lack it. See [Beside Casdoor](#beside-casdoor) for a reverse proxy example.
 
 ## Artifacts
 
@@ -133,30 +132,27 @@ server {
 
 ## Health check
 
-The image's `HEALTHCHECK` fetches `http://127.0.0.1:$PORT/healthz` every 30 seconds and reports the container
-unhealthy unless the answer is `200`. A deployment whose configuration or secrets fail to load keeps running in
-[failure mode](api.md#failure-mode) rather than exiting, so it shows as unhealthy instead of restarting in a
-loop. On Kubernetes, point the readiness probe at `/healthz`.
+The image probes `http://127.0.0.1:$PORT/healthz` every second during the 10-second start period,
+then every 30 seconds. A probe succeeds only on `200`. Configuration or secret errors leave the server
+running in [failure mode](api.md#failure-mode). On Kubernetes, use `/healthz` for readiness.
 
 ## Logs
 
 The server writes JSON lines to stdout, one per request and a few events ([logs](configuration.md#logs)):
 
-```json
+```jsonl
 {"event":"listening","host":"0.0.0.0","port":8080}
 {"route":"health","status":200,"ms":3,"outcome":"ok"}
 ```
 
 ## Stopping
 
-On `SIGTERM` or `SIGINT` the server stops accepting connections, logs `{"event":"stopping","signal":"SIGTERM"}`,
-gives requests in flight up to 8 seconds, and exits: with `0`, or `1` when the deadline cut requests off. A
-second signal exits at once.
+On `SIGTERM` or `SIGINT`, the server stops accepting connections and logs `stopping` with the signal
+name. It allows 8 seconds for in-flight requests and exits with `0` on success or `1` on timeout.
+A second signal exits immediately with `128 + signal number`.
 
-Give it a stop grace period of at least 10 seconds, so the 8-second deadline, not a kill, ends a stop: Docker's
-default for `docker stop` ([Docker][docker-stop]), Compose's `stop_grace_period`
-([Compose][compose-stop]) and Kubernetes' `terminationGracePeriodSeconds` ([Kubernetes][k8s-termination])
-all allow it unless lowered.
+Allow at least 10 seconds for shutdown. The defaults for [Docker][docker-stop],
+[Compose][compose-stop] and [Kubernetes][k8s-termination] suffice.
 
 ## Smoke test
 

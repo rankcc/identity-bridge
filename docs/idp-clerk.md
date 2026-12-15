@@ -3,17 +3,16 @@
 How to set up [Clerk][clerk-docs] for the bridge. The matching bridge configuration is the
 [Clerk example](configuration.md#a-clerk-deployment).
 
-[`scripts/e2e-clerk.ts`](../scripts/e2e-clerk.ts) checks this setup against a real development instance;
-see [Development](../README.md#development) for prerequisites and CI coverage.
+[`scripts/e2e-clerk.ts`](../scripts/e2e-clerk.ts) checks token exchange on a development instance.
+See [Development](../README.md#development) for prerequisites and CI coverage.
 
 ## Applications
 
-Use one Clerk application per product. Each application's instance has its own Frontend API URL, which is the
-`iss` of its session tokens ([session tokens][clerk-session-tokens]), so the issuer already tells products
-apart and the binding needs no `clientIds`:
+Use one Clerk application per product. Each instance has its own [session token issuer][clerk-session-tokens],
+so the binding needs no `clientIds`. Add the following entry to the bridge's `idps` object.
 
 ```json
-"idps": {
+{
   "clerk-acme": {
     "issuer": "https://clerk.acme.example",
     "jwksUri": "https://clerk.acme.example/.well-known/jwks.json",
@@ -23,12 +22,10 @@ apart and the binding needs no `clientIds`:
 }
 ```
 
-- `issuer` is the instance's Frontend API URL, exactly as it appears in `iss`, and `jwksUri` is that URL
-  followed by `/.well-known/jwks.json` ([JWKS][clerk-jwks]). Clerk signs session tokens with RS256, as its
-  verification example shows ([JWKS][clerk-jwks]).
-- Development and production instances have different Frontend API URLs
-  ([session tokens][clerk-session-tokens]), so each needs an IdP record of its own, usually in a bridge
-  deployment of its own.
+- Set `issuer` to the Frontend API URL exactly as it appears in `iss`. Append `/.well-known/jwks.json`
+  for `jwksUri`. Clerk uses [RS256][clerk-jwks].
+- Development and production instances have different issuers. Give each its own IdP record, usually in
+  separate deployments.
 - Leave out `authorizedParties`. Clerk sets a session token's `azp` from the `Origin` header of the request,
   and leaves it out when `Origin` is empty or missing ([session tokens][clerk-session-tokens]). Browsers send
   `Origin` ([MDN][mdn-origin]); native apps usually do not, so their tokens have no `azp`, and
@@ -54,21 +51,15 @@ bridge maps in the Clerk Dashboard, on the **Sessions** page, under **Customize 
 - Leave out `uid` when you do not use the [user id override](#user-id-override). A shortcode whose value is
   not set renders as `null` ([shortcodes][clerk-shortcodes]), which the bridge reads as no value: no override,
   no name.
-- The session token is kept in a cookie, so Clerk advises keeping custom claims under about 1.2 KB
-  ([customizing][clerk-customize]); these five are well within it. Do not add others for the bridge: it reads
-  only the mapped claims.
-- `updated_at` is the user's last update in Unix seconds ([shortcodes][clerk-shortcodes]), mapped as
-  `"updatedAt": "updated_at"` to give tokens and events a [profile time](api.md#profile-time). Do not map the
-  token's `iat` instead: Clerk can mint a session token with a new `iat` and the claims of the previous token
-  ([clerk/javascript#8097][clerk-minter]), so a new `iat` can come with an old email. `updated_at` is copied with
-  the other claims, so it always matches them. Every change to a user's email addresses, and every sign-in,
-  moves it forward. Without the claim, as in tokens minted before it was added, the token carries no time; the
-  bridge logs `"updatedAt": "missing"` and exchanges it anyway.
-- Add the session claim before enabling the bridge's `updatedAt` mapping
-  ([claim mapping](configuration.md#claim-mapping)).
-- A Clerk session token is at most a minute old when a client exchanges it ([clients](integrate.md#clerk)), far
-  younger than the default `maxTokenAgeSeconds` of 900; for Clerk, keep it at 60 or more, although the
-  configuration allows 30.
+- Clerk stores session tokens in a cookie and recommends keeping custom claims under about 1.2 KB
+  ([customizing][clerk-customize]). Check the size with representative user data.
+- Add `updated_at` before enabling the bridge's [mapping](configuration.md#claim-mapping). It gives the
+  user's last update in Unix seconds ([shortcodes][clerk-shortcodes]). Clerk can issue a fresh `iat`
+  while [copying older claims][clerk-minter], including `updated_at`. That keeps the [profile time](api.md#profile-time)
+  consistent with those claims. For older tokens without the claim, the bridge logs `"updatedAt": "missing"`
+  and continues the exchange.
+- Allow at least 60 seconds for `maxTokenAgeSeconds` to cover the [session token lifetime](integrate.md#clerk).
+  The default is 900.
 
 ## Email verification
 
@@ -112,15 +103,11 @@ On the **Webhooks** page of the Clerk Dashboard, select **Add Endpoint** ([setti
 - events `user.created`, `user.updated` and `user.deleted`. The bridge ignores other events, so subscribing
   to them only adds requests.
 
-Copy the endpoint's signing secret, `whsec_...` ([webhooks][clerk-webhooks]), into the source's
-[webhook secret](configuration.md#webhook-secrets); that section also gives the rotation that loses no
-delivery.
+Store the endpoint's `whsec_...` signing secret as the source's [webhook secret](configuration.md#webhook-secrets).
 
-Clerk delivers webhooks through Svix ([webhooks][clerk-webhooks]), which signs each one
-([verifying][svix-verify]) and retries a delivery not answered with a `2xx`, on a schedule that runs for more
-than a day ([retries][svix-retries]). The bridge answers `502` when a delivery to any product fails, so Svix
-sends the webhook again, with the same `svix-id` ([verifying][svix-verify]), and products drop the repeat by
-its `jti` ([fan-out](api.md#fan-out)). Clerk does not promise an order ([webhooks][clerk-webhooks]).
+Clerk uses Svix to [sign webhooks][svix-verify] and [retry non-2xx deliveries][svix-retries] for more
+than a day. A failure at any product triggers a `502` from the bridge. Retries reuse `svix-id`, so
+[deduplicate by `jti`](integrate.md#consuming-events). [Delivery order is unspecified][clerk-webhooks].
 
 ## Clients
 

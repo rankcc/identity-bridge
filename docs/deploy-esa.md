@@ -42,15 +42,10 @@ or a credentials file instead. Never type the secret into a command line.
 | `--endpoint <host>` | The ESA OpenAPI endpoint, `esa.cn-hangzhou.aliyuncs.com` by default |
 | `--print-access-token` | Also print the access token of the [default domain](#default-domain-and-staging), a credential: see there |
 
-In order, it:
-
-1. creates the routine unless it exists;
-2. sets the file's variables in the environment, `BRIDGE_CONFIG` as plain text and the others as secrets, and
-   warns about bridge variables the environment holds that the file lacks, deleting none;
-3. creates a code version bound to the environment, uploads the bundle into it, and waits until it is
-   available;
-4. deploys that version to all of the environment's requests;
-5. prints the routine's default domain, and for staging the addresses that serve staging.
+The script creates the routine if needed and updates the selected environment's variables. It stores
+`BRIDGE_CONFIG` as plain text and the rest as secrets. It warns about bridge variables missing from the
+file and keeps them. Once the uploaded version is available, it directs all requests in that environment
+to it and prints the default domain. For staging it also looks up the staging addresses.
 
 ```text
 routine identity-bridge-acme: exists
@@ -61,10 +56,10 @@ production: code version 1794600000000000000 deployed to 100 percent of requests
 default domain: https://identity-bridge-acme-<account id>.debug.er.aliyun-esa.net
 ```
 
-It exits with `0` once deployed, `1` when a step fails, reading the token `--print-access-token` asked for
-included, and `2` for a usage error or a missing AccessKey. It never prints a variable's
-value or the AccessKey: an error gives the API's code and message, and for the call that carries the values only
-its code.
+Exit status `0` means success, `2` means invalid arguments or missing AccessKey credentials, and `1`
+means a step failed. A requested token lookup can fail **after** deployment. Staging address lookup
+failures only produce a warning. The script omits variable values and AccessKeys from logs and reports
+only the API error code when setting variables.
 
 ### The AccessKey
 
@@ -124,21 +119,19 @@ every retry. See [ESA quotas][esa-billing].
 
 ## Default domain and staging
 
-- **Default domain.** A routine's default domain, `<routine>-<account id>.debug.er.aliyun-esa.net`, is for
-  testing only, and asks for a token ([notice][esa-test-domain]). Observed: it answers `401`
-  without the token, sent as the cookie `esa_er_token`, and the token lasts 60 minutes. `--print-access-token`
-  prints it, with the smoke test command.
-
-  The token is a credential: until it expires it opens the default domain, which serves production, to whoever
-  holds it. Keep it out of CI logs and shell history: write the script's output to a file only you can read,
-  and pass the token to the smoke test from a file.
+- **Default domain.** The [test domain][esa-test-domain] serves production and requires an `esa_er_token`
+  cookie. In testing, requests without it returned `401` and the token lasted 60 minutes.
+  `--print-access-token` prints the credential separately from the example command. Keep it out of
+  CI logs and shell history. Use a private file for the output and read the URL and token from it.
 
   ```sh
   umask 077
   node scripts/deploy-esa.ts --name identity-bridge-acme --bundle esa.js --vars bridge.env --print-access-token > deploy.out
-  sed -n 's/^access token: //p' deploy.out > esa-token
-  node scripts/smoke.ts https://identity-bridge-acme-<account id>.debug.er.aliyun-esa.net acme --header "cookie: esa_er_token=$(cat esa-token)"
-  rm deploy.out esa-token
+  domain=$(sed -n 's/^default domain: //p' deploy.out)
+  token=$(sed -n 's/^access token: //p' deploy.out)
+  node scripts/smoke.ts "$domain" acme --header "cookie: esa_er_token=$token"
+  unset token
+  rm deploy.out
   ```
 
   The smoke test never prints header values.
