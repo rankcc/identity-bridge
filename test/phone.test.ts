@@ -13,7 +13,6 @@ describe('internationalNumber', () => {
         expect(internationalNumber(number, region)).toBe(expected)
     })
 
-    // The same digits are two numbers: the region decides
     it('gives a number of two regions the calling code of the one named', () => {
         expect(internationalNumber('2087654321', 'US')).toBe('+12087654321')
         expect(internationalNumber('2087654321', 'CN')).toBe('+862087654321')

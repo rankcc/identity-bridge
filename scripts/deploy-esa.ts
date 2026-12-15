@@ -187,7 +187,8 @@ interface Options {
     printAccessToken: boolean
 }
 
-// 0 once deployed, 1 when a step fails, 2 for a usage error
+// 0 once deployed, 1 when a step fails, reading the access token asked for included, 2 for a usage error or a
+// missing AccessKey
 export async function main(args: string[], io: Io): Promise<number> {
     let options: Options
     try {

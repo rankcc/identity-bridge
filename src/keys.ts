@@ -5,7 +5,7 @@ const SECRET = 'SIGNING_KEYS'
 const ACTIVE = `${SECRET}.active`
 
 // What a signing key can be. The key decides its algorithm and nothing else selects one: the curve of an EC
-// key, the alg of an AKP key. A further algorithm is an entry here.
+// key, the alg of an AKP key.
 interface Kind {
     alg: SigningAlgorithm
     // How load errors name the kind
@@ -89,7 +89,6 @@ async function readKey(value: unknown, member: string, isPrivate: boolean): Prom
     const { kid, use } = value
     if (use !== undefined && use !== 'sig') throw new KeyError(member, 'use must be sig')
 
-    // Thumbprint the JWK before import: the private CryptoKey is non-extractable.
     const thumbprint = await calculateJwkThumbprint(material).catch(() => undefined)
     if (thumbprint === undefined) throw new KeyError(member, invalid(kind))
     if (kid !== undefined && kid !== thumbprint) throw new KeyError(member, 'kid must equal the key thumbprint')
@@ -174,7 +173,8 @@ function invalid(kind: Kind): string {
 
 // The error, whose text may quote the key, is dropped. Only its name is read, which WebCrypto fixes:
 // NotSupportedError is the runtime lacking the algorithm or the curve, anything else is the key's fault.
-// For ML-DSA that is a Worker without the webcrypto_modern_algorithms compatibility flag.
+// For ML-DSA that is a Worker without the webcrypto_modern_algorithms compatibility flag, or a Node whose
+// WebCrypto lacks it.
 async function importKey(jwk: JWK, alg: SigningAlgorithm): Promise<CryptoKey | typeof UNSUPPORTED | undefined> {
     try {
         const key = await importJWK(jwk, alg)

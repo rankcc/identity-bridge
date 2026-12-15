@@ -11,7 +11,7 @@ async function signAndVerify(pair: IdpKeyPair) {
 }
 
 describe('bridgeSigningKeys', () => {
-    it('gives a SIGNING_KEYS value with an EC P-256 private key and public retired keys', async () => {
+    it('gives by default a SIGNING_KEYS value with an EC P-256 private key and public retired keys', async () => {
         const keys = await bridgeSigningKeys(2)
         expect(JSON.parse(keys.json)).toEqual({ active: keys.active, retired: keys.retired })
         expect(Object.keys(keys.active).sort()).toEqual(['crv', 'd', 'kty', 'x', 'y'])
@@ -23,7 +23,7 @@ describe('bridgeSigningKeys', () => {
         }
     })
 
-    it('has an active key that jose imports for ES256', async () => {
+    it('has by default an active key that jose imports for ES256', async () => {
         const { active } = await bridgeSigningKeys()
         const key = await importJWK(active, 'ES256')
         expect(key).toBeInstanceOf(CryptoKey)

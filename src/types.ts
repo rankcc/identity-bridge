@@ -156,8 +156,7 @@ export type SigningCurve = 'P-256' | 'P-384'
 
 export interface SigningKeys {
     kid: string
-    // The active key's algorithm, which signs tokens and events. The key decides it: its curve, or for an AKP
-    // key its alg.
+    // The active key's algorithm, which signs tokens and events
     alg: SigningAlgorithm
     privateKey: CryptoKey
     jwks: { keys: PublicJwk[] }

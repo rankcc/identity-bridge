@@ -114,9 +114,8 @@ const checks: [name: string, check: () => Promise<void>][] = [
             if (!Array.isArray(keys)) throw new Mismatch('got no keys array')
             const held = PRIVATE_MEMBERS.filter((member) => keys.some((key) => field(key, member) !== undefined))
             if (held.length > 0) throw new Mismatch(`a key has the private members ${held.join(', ')}`)
-            // The key decides its algorithm: the curve of an EC key, the alg of an AKP key. A deployment holds
-            // keys of two kinds while it changes from one to the other, so every key is checked, not only
-            // that one fits.
+            // Every key is checked, not only that one fits: a deployment holds keys of two kinds while it
+            // changes from one to the other
             const nonEmpty = (value: unknown) => typeof value === 'string' && value !== ''
             const signing = (key: unknown) =>
                 field(key, 'kty') === 'AKP'

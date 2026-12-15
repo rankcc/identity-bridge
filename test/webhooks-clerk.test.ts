@@ -277,7 +277,7 @@ describe('Clerk webhooks', () => {
             )
         })
 
-        it('ignores an unmapped event before reading its data', async () => {
+        it('ignores an unmapped event before reading the members of its data', async () => {
             expect(
                 await parseEdited((event) => {
                     event.type = 'session.created'

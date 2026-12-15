@@ -35,7 +35,6 @@ export interface NodeServer {
     ready: Promise<void>
 }
 
-// The runtime is loaded once, when the server is created, and the bundle creates one server per process
 export function createNodeServer(options: NodeServerOptions): NodeServer {
     const log = options.log ?? ((text: string) => void process.stdout.write(`${text}\n`))
     const deps: Deps = {

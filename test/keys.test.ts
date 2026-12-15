@@ -2,6 +2,7 @@ import { calculateJwkThumbprint, createLocalJWKSet, jwtVerify, SignJWT } from 'j
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importSigningKeys, KeyError } from '../src/keys'
 import { bridgeSigningKeys, type BridgeJwk } from './helpers/keys'
+import { runsOf } from './helpers/secrets'
 
 // Cases edit the secret into any shape, invalid ones included
 type Doc = Record<string, any>
@@ -21,11 +22,6 @@ async function rejection(json: string): Promise<KeyError> {
     )
     expect(error).toBeInstanceOf(KeyError)
     return error as KeyError
-}
-
-// Shorter runs could occur by chance in fixed English text; a run of six would mean the value was quoted
-function runsOf(value: string, length = 6): string[] {
-    return Array.from({ length: Math.max(value.length - length + 1, 0) }, (_, index) => value.slice(index, index + length))
 }
 
 function privateValues(doc: unknown): string[] {
@@ -573,7 +569,7 @@ describe('importSigningKeys faults', () => {
         expect(sign.mock.calls.map(([algorithm]) => algorithm)).toEqual([{ name: 'ECDSA', hash: 'SHA-256' }, { name: 'ECDSA', hash: 'SHA-384' }, { name: 'ML-DSA-65' }])
     })
 
-    // Unlike a runtime that checks the seed against pub at import
+    // Either message: a runtime may check the seed against pub at import, or leave the mismatch to the round trip
     it('refuses an ML-DSA-65 seed of another key', async () => {
         const [secret, owner] = await Promise.all([bridgeSigningKeys(0, 'ML-DSA-65'), bridgeSigningKeys(0, 'ML-DSA-65')])
         const error = await rejection(JSON.stringify({ active: { ...secret.active, priv: owner.active.priv } }))

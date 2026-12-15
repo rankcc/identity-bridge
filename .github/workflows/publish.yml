@@ -115,8 +115,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-      # The packages were built above, so no lifecycle script runs here. The dist-tag is always given: without one, npm
-      # would tag latest, or refuse a prerelease or a version below the highest published.
+      # The packages were built above, so --ignore-scripts can skip their prepack build. The dist-tag is always given:
+      # without one, npm would tag latest, or refuse a prerelease or a version below the highest published.
       - name: Publish
         env:
           DIST_TAG: ${{ steps.version.outputs.dist_tag }}

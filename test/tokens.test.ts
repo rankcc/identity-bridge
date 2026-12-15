@@ -244,7 +244,7 @@ describe('tokens of a P-384 key', () => {
         expect(signatureBytes(token)).toBe(96)
         const { payload } = await verify(token, keys, { typ: 'at+jwt' })
         expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
-        // A verifier that accepts only the old algorithm refuses it, which is why verifiers change first
+        // A verifier that accepts only ES256 refuses it, which is why verifiers change first
         await expect(jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256'] })).rejects.toThrow()
     })
 
@@ -272,7 +272,7 @@ describe('tokens of an ML-DSA-65 key', () => {
         expect(signatureBytes(token)).toBe(3309)
         const { payload } = await verify(token, keys, { typ: 'at+jwt' })
         expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
-        // What the contract tells products to expect in the Authorization header of every request
+        // docs/api.md tells products to expect about 5 KB in the Authorization header of every request
         expect(token.length).toBeGreaterThan(4500)
         expect(token.length).toBeLessThan(6000)
         // A verifier that accepts only the EC algorithms refuses it, which is why verifiers change first

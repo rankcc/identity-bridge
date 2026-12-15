@@ -7,7 +7,8 @@
 // 1. latest is true only for the highest version that is not a prerelease, by semver precedence, and dist_tag is
 // the npm dist-tag that follows the same rule.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 // semver.org's pattern, after a v and without its build metadata part
 const TAG =
@@ -71,7 +72,16 @@ function sign(value: bigint): number {
     return value < 0n ? -1 : value > 0n ? 1 : 0
 }
 
-if (import.meta.main) {
+// Not import.meta.main, which Node 24.0 and 24.1 lack: there the script would do nothing and exit 0
+function isMain(): boolean {
+    try {
+        return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isMain()) {
     const [tag, tagsFile] = process.argv.slice(2)
     const version = tag === undefined ? undefined : parseTag(tag)
     if (version === undefined) {

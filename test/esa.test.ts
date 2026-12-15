@@ -54,8 +54,7 @@ describe('ESA entry', () => {
         expect(failures(logs())).toEqual([])
     })
 
-    // In this test the entry runs on workerd, not on ESA itself: what ESA's own runtime does with the curve
-    // is checked on a deployment
+    // On workerd, not on ESA itself: a P-384 key has not been tried on ESA's own runtime
     it('serves a deployment whose signing key is on P-384', async () => {
         const logs = captureLogs()
         const p384 = await bridgeSigningKeys(0, 'P-384')

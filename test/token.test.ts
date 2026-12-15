@@ -334,7 +334,7 @@ describe('/token', () => {
             ],
             ['a malformed uid override', 'clerk', 'bad_uid', 'clerk-acme', () => clerkToken({ uid: 'not-a-uuid' })],
         ] satisfies [string, Deployment, LogCode, string | undefined, () => Promise<string>][])(
-            'answers 400 invalid_request for %s, logged as %s',
+            'answers 400 invalid_request for %s on the %s deployment, logged as %s',
             async (_, deployment, code, idp, token) => {
                 const { send, logs } = setup(deployment)
                 await expectError(await send(post(form(await token()))), 400, 'invalid_request', NOT_ACCEPTABLE)

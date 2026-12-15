@@ -1,5 +1,4 @@
 // The temporary certificate lets the bridge reach Casdoor's JWKS and the event receiver over HTTPS.
-// A built-in webhook can reach local addresses and exercises filtering across organizations.
 // See README.md#development for setup.
 
 import { execFileSync, spawn } from 'node:child_process'
@@ -20,7 +19,7 @@ const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const CONTAINER = `identity-bridge-e2e-${randomBytes(4).toString('hex')}`
 const BRIDGE_ISSUER = 'https://id.e2e.example'
 // The kinds of signing key a deployment may hold, each with the algorithm it signs with. E2E_SIGNING_KEY
-// picks the one of this run's bridge, so that CI runs once for each kind deployments use.
+// picks the one of this run's bridge.
 const KEY_KINDS: Record<string, { alg: string; generate: { name: string; namedCurve?: string } }> = {
     'P-256': { alg: 'ES256', generate: { name: 'ECDSA', namedCurve: 'P-256' } },
     'P-384': { alg: 'ES384', generate: { name: 'ECDSA', namedCurve: 'P-384' } },
@@ -50,7 +49,6 @@ function signs(): string {
     return KEY_KINDS[KEY_KIND]!.alg
 }
 
-// SIGNING_KEYS for the bridge: a new key of this run's kind
 async function bridgeSigningKeys(): Promise<string> {
     signs()
     // Node's types do not know ML-DSA yet. Either way this is a key pair, and the JWK has d or priv.
@@ -213,7 +211,6 @@ async function main(): Promise<void> {
     const idpIssuer = `https://127.0.0.1:${await listen(keySet)}`
     cleanups.push(() => void keySet.close())
 
-    // The product's event receiver
     const received: string[] = []
     const receiver = createHttpsServer(tls, (incoming, outgoing) => {
         const chunks: Buffer[] = []
@@ -294,7 +291,7 @@ async function main(): Promise<void> {
         return payload
     }
 
-    // ------------------------------------------------------------ Casdoor, as docs/idp-casdoor.md sets it up
+    // ------------------------------------------------------------ Casdoor, as docs/idp-casdoor.md sets it up, but for the webhook
 
     await casdoorHealthy()
     if ((await new Session().get('/api/get-init-admin-status')).data === true) {
@@ -335,7 +332,7 @@ async function main(): Promise<void> {
                     tokenFormat: 'JWT-Custom', tokenFields: ['Email', 'EmailVerified', 'DisplayName', 'Avatar', 'Phone', 'CountryCode', 'Properties.uid'],
                     expireInHours: 168, refreshExpireInHours: 168, cookieExpireInHours: 720, formOffset: 2, signinMethods: builtInApp.signinMethods,
                     providers: [{ owner: '', name: SMS, canSignUp: false, canSignIn: false, canUnlink: false, prompted: false, signupGroup: '', rule: 'All' }],
-                    // No email provider in the container, so an address cannot be verified, and stays unverified
+                    // No email provider in the container, so an address stays unverified
                     signupItems: [
                         { name: 'ID', visible: false, required: true, rule: 'Random' },
                         { name: 'Username', visible: true, required: true, rule: 'None' },
@@ -351,6 +348,8 @@ async function main(): Promise<void> {
             `add the application app-${name}`,
         )
     }
+    // In built-in and for every organization, unlike the guide: such a webhook can reach local addresses, and
+    // exercises the bridge's filtering across organizations
     ok(
         await admin.post('/api/add-webhook', {
             json: {
@@ -405,7 +404,7 @@ async function main(): Promise<void> {
     const quinn = await addUser('quinn')
     await addUser('pete')
     const acmeAdmin = await login('acme', 'acme-admin', USER_PASSWORD)
-    // The user events expected at the product, as "<event> <sub>"
+    // The user events expected at the product, as "<event> <sub>", then the phone number of an event that has one
     const expected: string[] = []
 
     // ------------------------------------------------------------ tokens
@@ -586,7 +585,7 @@ for (const cleanup of cleanups.reverse()) {
     try {
         cleanup()
     } catch {
-        // Whatever is left is the container, named above
+        // What is left is a container named identity-bridge-e2e-*
     }
 }
 process.stdout.write(crashed ? 'e2e test did not finish\n' : failed === 0 ? `e2e test passed: ${checks.length} checks against ${IMAGE}\n` : `e2e test failed: ${failed} of ${checks.length} checks against ${IMAGE}\n`)
