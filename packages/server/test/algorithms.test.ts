@@ -5,8 +5,8 @@ import type { BridgeKeyKind } from '../../../test/helpers/keys'
 import { BridgeTokenError, createVerifier, type BridgeTokenErrorReason } from '../src/index'
 import { ADA, bridge, generateKeys, ISSUER, rejection, resign } from './bridge'
 
-// A deployment's signing key decides the algorithm, ES256, ES384 or ML-DSA-65, and its JWKS may hold keys of two
-// while it changes from one to the other. The verifier takes whichever the key named by kid says.
+// A deployment's signing key decides the algorithm, ES256, ES384 or ML-DSA-65, and its JWKS may hold keys of more
+// than one while it changes. The verifier takes whichever the key named by kid says.
 
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -60,7 +60,7 @@ describe.each([
 })
 
 // The header must name the algorithm of the key that kid names. Each token here carries a signature its key
-// really made, over the hash the header asks for, so only the mismatch can be what refuses it.
+// really made, between the two curves over the hash the header asks for, so only the mismatch can refuse it.
 describe('a header whose alg is not the algorithm of its key', () => {
     it('refuses ES384 on a P-256 key', async () => {
         const { keys, real, verifier } = await setup('P-256', 'P-384')

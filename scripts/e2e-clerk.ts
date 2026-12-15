@@ -13,7 +13,7 @@ type Doc = Record<string, any>
 const BUNDLE = join(import.meta.dirname, '../dist/node/server.mjs')
 const BRIDGE_ISSUER = 'https://id.e2e.example'
 // The kinds of signing key a deployment may hold, each with the algorithm it signs with. E2E_SIGNING_KEY
-// picks the one of this run's bridge, so that CI runs once for each kind deployments use.
+// picks the one of this run's bridge.
 const KEY_KINDS: Record<string, { alg: string; generate: { name: string; namedCurve?: string } }> = {
     'P-256': { alg: 'ES256', generate: { name: 'ECDSA', namedCurve: 'P-256' } },
     'P-384': { alg: 'ES384', generate: { name: 'ECDSA', namedCurve: 'P-384' } },
@@ -32,14 +32,13 @@ const BAD_CODES = ['jwks_unavailable', 'runtime_unavailable', 'internal_error']
 
 class Mismatch extends Error {}
 
-// The one algorithm tokens and events of this run may carry: a product accepts all three, but verifying with
+// The one algorithm access tokens of this run may carry: a product accepts all three, but verifying with
 // this one alone is what shows the bridge signed with the key it was given
 function signs(): string {
     if (!Object.hasOwn(KEY_KINDS, KEY_KIND)) throw new Error(`E2E_SIGNING_KEY must be one of ${Object.keys(KEY_KINDS).join(', ')}`)
     return KEY_KINDS[KEY_KIND]!.alg
 }
 
-// SIGNING_KEYS for the bridge: a new key of this run's kind
 async function bridgeSigningKeys(): Promise<string> {
     signs()
     // Node's types do not know ML-DSA yet. Either way this is a key pair, and the JWK has d or priv.
@@ -116,8 +115,7 @@ async function createUser(first: string, last: string, externalId?: string): Pro
     return user
 }
 
-// The session token a client would pass to the bridge, minted without a sign-in. Returns the token and the
-// Clerk user id, which is its `sub` and so what the bridge derives a user id from.
+// The session token a client would pass to the bridge, minted without a sign-in, with the Clerk user id, its `sub`
 async function sessionToken(first: string, last: string, externalId?: string): Promise<{ jwt: string; userId: string }> {
     const user = await createUser(first, last, externalId)
     const session = await clerk('POST', '/sessions', { user_id: user.id })
@@ -228,7 +226,7 @@ async function main(): Promise<void> {
         expect(typeof claims.email === 'string' && (claims.email as string).startsWith('e2e-olga-'), `email is ${String(claims.email)}`)
     })
 
-    // Checked only when the instance's session token has the claim (docs/idp-clerk.md), which it may not have yet
+    // The value is checked only when the instance's session token has the claim (docs/idp-clerk.md)
     await check('the access token carries the session token\'s updated_at, in whole seconds, or the bridge logs it missing', async () => {
         const { jwt, userId } = await sessionToken('Uma', 'Updated')
         const from = bridgeLines.length

@@ -106,7 +106,7 @@ function hostsIn(value: unknown): string[] {
 describe('dev-env script', () => {
     it('prints a test configuration, a signing key and a secret per webhook source, one NAME=value per line', async () => {
         const env = await devEnv()
-        // A local bridge signs ES384, so whatever is tried against it meets the algorithm a deployment moves to
+        // A local bridge signs ES384, as a new deployment does with the P-384 key docs/configuration.md recommends
         expect(JSON.parse(env.SIGNING_KEYS!).active.crv).toBe('P-384')
         const config = JSON.parse(env.BRIDGE_CONFIG!) as { webhookSources: Record<string, unknown> }
         const secretNames = Object.keys(config.webhookSources).map(webhookSecretName)
@@ -149,9 +149,10 @@ describe('smoke script', () => {
         expect((await run('smoke.ts', `${origin}/`, 'acme')).code).toBe(0)
     })
 
-    // A deployment may sign with either algorithm, and holds keys of both while it changes from one to the other
+    // A deployment may sign with any of the three algorithms, and holds keys of two while it changes from one to
+    // another
     it.each([
-        // What every deployment had before the algorithm could change. The dev-env values cover P-384 alone.
+        // The dev-env values cover P-384 alone
         ['only a P-256 key', ['P-256']],
         ['a P-384 key and a retired P-256 key', ['P-384', 'P-256']],
         ['a P-256 key and a retired P-384 key', ['P-256', 'P-384']],

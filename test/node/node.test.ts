@@ -275,7 +275,6 @@ describe('Node entry', () => {
         expect(calls.map((call) => call.url)).toEqual([EVENTS_URL])
     })
 
-    // Fetch refuses to build a Request with these methods
     describe('answers a method Fetch refuses as the router does', () => {
         it.each([
             ['/healthz', 405, 'GET', 'health'],
@@ -312,7 +311,7 @@ describe('Node entry', () => {
         expect(lines()).toEqual([expect.objectContaining({ route: 'other', status: 404 })])
     })
 
-    // Its second reading is inside the core, so the exception escapes handle
+    // The clock's second reading is in the core's dispatch, outside its try, so the exception escapes handle
     it('answers an empty 500 when an exception escapes the core, logging internal_error and no error text', async () => {
         let readings = 0
         const now = () => {

@@ -50,7 +50,7 @@ describe('GET /.well-known/jwks.json', () => {
         expect(published.map(({ x, y }) => ({ x, y }))).toEqual([generated.active, ...generated.retired].map(({ x, y }) => ({ x, y })))
     })
 
-    it('gives each key exactly kty, crv, x, y, kid, alg and use', async () => {
+    it('gives each EC key exactly kty, crv, x, y, kid, alg and use', async () => {
         const { response } = await getJwks()
         const body = (await response.json()) as { keys: Record<string, unknown>[] }
         expect(Object.keys(body)).toEqual(['keys'])

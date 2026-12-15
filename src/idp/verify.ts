@@ -31,7 +31,7 @@ export class ExchangeError extends Error {
     }
 }
 
-// Classify token/JWKS failures; let unexpected runtime errors reach the router.
+// Classify token/JWKS failures; anything unexpected is rethrown, and the token route answers it with a 500.
 export async function verifySubjectToken(token: string, product: ProductConfig, config: Config, deps: Deps): Promise<VerifiedSubject> {
     const bound = boundIdp(product, config, unverifiedIssuer(token))
     // No network call for an issuer the product does not trust
@@ -87,7 +87,8 @@ function boundIdp(product: ProductConfig, config: Config, issuer: string): { bin
 
 async function verifySignature(token: string, idp: IdpConfig, deps: Deps): Promise<JWTPayload> {
     const jwks = remoteJwks(idp, deps.fetch)
-    // jose would raise a TypeError for it after fetching keys, which would read as the IdP being unavailable
+    // A non-finite now would make jose raise a TypeError after fetching keys, which would read as the IdP being
+    // unavailable
     const now = deps.now()
     if (!Number.isFinite(now)) throw new Error('deps.now() must return a finite number')
     try {

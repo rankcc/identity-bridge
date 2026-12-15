@@ -4,7 +4,6 @@ import { clerkConfigJson } from './test/helpers/config'
 import { bridgeSigningKeys } from './test/helpers/keys'
 import { CLERK_SECRET } from './test/helpers/webhooks'
 
-// Two projects, so one run covers both the Workers runtime and plain Node
 export default defineConfig({
     test: {
         projects: [

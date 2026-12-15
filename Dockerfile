@@ -6,7 +6,6 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/client/package.json packages/client/
 COPY packages/server/package.json packages/server/
-# Optional npm registry mirror.
 ARG NPM_CONFIG_REGISTRY=
 # No install script is needed: esbuild ships its binary as a platform package
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund

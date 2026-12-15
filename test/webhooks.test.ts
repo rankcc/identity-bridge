@@ -252,7 +252,7 @@ describe('/webhooks/{source}', () => {
 
         it('answers 500 with an empty body in failure mode, logged as runtime_unavailable', async () => {
             const { deps, logs } = fakeDeps()
-            const response = await handle(clerkRequest(clerkCreated), { reason: 'missing secret WEBHOOK_SECRET_CLERK_ACME' }, deps)
+            const response = await handle(clerkRequest(clerkCreated), { reason: 'missing webhook secret for source clerk-acme' }, deps)
             await expectEmpty(response, 500)
             expect(logs).toEqual([{ route: 'webhook', status: 500, ms: 0, outcome: 'error', code: 'runtime_unavailable', source: 'clerk-acme' }])
         })
