@@ -22,7 +22,7 @@ export interface BridgeClientOptions {
 }
 
 export interface BridgeClient {
-    /** Returns a cached token or refreshes on demand, falling back to a valid token on transient exchange failure. */
+    /** Returns a cached token or refreshes on demand. Only transient bridge failures allow fallback. */
     getToken(): Promise<string>
     /** Forgets the token, for sign-out. An exchange in flight still resolves for its callers but is not kept. */
     clear(): void

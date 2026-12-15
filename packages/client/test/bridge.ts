@@ -9,8 +9,6 @@ import { casdoorClaims, clerkClaims, signToken } from '../../../test/helpers/idp
 import { bridgeSigningKeys, idpJwks, rsaKeyPair, type IdpKeyPair } from '../../../test/helpers/keys'
 import type { Transport } from '../src/index'
 
-// The real bridge behind a Transport, for a Clerk or a Casdoor deployment as the service's own tests configure them
-
 export type Deployment = 'clerk' | 'casdoor'
 
 export const FORM = 'application/x-www-form-urlencoded'
@@ -44,13 +42,12 @@ export interface Answer {
 
 export interface Bridge {
     transport: Transport
-    // What the transport was given, recorded when called, and what the bridge answered, recorded when it answered
+    // Requests and answers are recorded separately so tests can observe an exchange in flight.
     requests: TransportCall[]
     answers: Answer[]
-    // The bridge's own fetch calls, to the IdP's JWKS
     idpFetches: FetchCall[]
     send(request: Request): Promise<Response>
-    // A token from the deployment's IdP, valid at the bridge's current time; Casdoor's for the mini program client
+    // Casdoor tokens use the mini program client id.
     idpToken(): Promise<string>
     now(): number
     advance(ms: number): void
@@ -96,10 +93,9 @@ export function bridge(keys: Keys, options: BridgeOptions = {}): Bridge {
     return { transport, requests, answers, idpFetches: calls, send, idpToken, now: deps.now, advance }
 }
 
-// Captured before any test fakes timers: fake timers do not stop the real event loop
+// Crypto needs real event loop turns even when tests advance a fake clock.
 const realSetTimeout = globalThis.setTimeout.bind(globalThis)
 
-// Lets real asynchronous work, such as the bridge's crypto, run until the condition holds
 export async function until(condition: () => boolean): Promise<void> {
     for (let turn = 0; !condition(); turn++) {
         if (turn === 1000) throw new Error('condition never held')

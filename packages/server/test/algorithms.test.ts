@@ -5,9 +5,6 @@ import type { BridgeKeyKind } from '../../../test/helpers/keys'
 import { BridgeTokenError, createVerifier, type BridgeTokenErrorReason } from '../src/index'
 import { ADA, bridge, generateKeys, ISSUER, rejection, resign } from './bridge'
 
-// A deployment's signing key decides the algorithm, ES256, ES384 or ML-DSA-65, and its JWKS may hold keys of more
-// than one while it changes. The verifier takes whichever the key named by kid says.
-
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(START_MS)
@@ -59,8 +56,7 @@ describe.each([
     })
 })
 
-// The header must name the algorithm of the key that kid names. Each token here carries a signature its key
-// really made, between the two curves over the hash the header asks for, so only the mismatch can refuse it.
+// Sign with the named key to isolate the alg mismatch from a bad signature.
 describe('a header whose alg is not the algorithm of its key', () => {
     it('refuses ES384 on a P-256 key', async () => {
         const { keys, real, verifier } = await setup('P-256', 'P-384')
@@ -99,9 +95,7 @@ describe('a header whose alg is not the algorithm of its key', () => {
     })
 })
 
-// The verifier runs in the product's runtime, which needs ML-DSA of its own: a Worker without the
-// webcrypto_modern_algorithms flag, or an older Node, has none. That is the product's deployment, not a bad
-// token: a product told "invalid" would answer 401 and sign its users out.
+// Reporting a runtime limitation as an invalid token could cause clients to sign users out.
 describe('a runtime without ML-DSA', () => {
     afterEach(() => {
         vi.restoreAllMocks()
