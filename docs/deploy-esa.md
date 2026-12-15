@@ -121,20 +121,31 @@ every retry. See [ESA quotas][esa-billing].
 
 - **Default domain.** The [test domain][esa-test-domain] serves production and requires an `esa_er_token`
   cookie. In testing, requests without it returned `401` and the token lasted 60 minutes.
-  `--print-access-token` prints the credential separately from the example command. Keep it out of
-  CI logs and shell history. Use a private file for the output and read the URL and token from it.
+  `--print-access-token` prints the credential separately from the example command. This Bash or Zsh
+  example captures the output in a subshell and returns the deployment or smoke test failure status.
 
-  ```sh
-  umask 077
-  node scripts/deploy-esa.ts --name identity-bridge-acme --bundle esa.js --vars bridge.env --print-access-token > deploy.out
-  domain=$(sed -n 's/^default domain: //p' deploy.out)
-  token=$(sed -n 's/^access token: //p' deploy.out)
-  node scripts/smoke.ts "$domain" acme --header "cookie: esa_er_token=$token"
-  unset token
-  rm deploy.out
+  ```bash
+  (
+    set +x
+    output=$(node scripts/deploy-esa.ts --name identity-bridge-acme --bundle esa.js \
+      --vars bridge.env --print-access-token) || exit $?
+    domain= token=
+    while IFS= read -r line; do
+      case "$line" in
+        "default domain: "*) domain=${line#default domain: } ;;
+        "access token: "*) token=${line#access token: } ;;
+      esac
+    done <<< "$output"
+    if [ -z "$domain" ] || [ -z "$token" ]; then
+      echo "Missing ESA default domain or access token" >&2
+      exit 1
+    fi
+    node scripts/smoke.ts "$domain" acme --header "cookie: esa_er_token=$token"
+  )
   ```
 
-  The smoke test never prints header values.
+  Keep the token out of CI logs and shell history. [Smoke test failures](../README.md#smoke-test)
+  can print response bodies that echo the cookie.
 
 - **Staging.** Observed: the default domain serves production. Staging answers only on ESA's staging addresses
   ([overview][esa-overview]), which the script prints for `--env staging`. Reach them with `curl --resolve`, or

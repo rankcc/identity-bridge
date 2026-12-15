@@ -24,8 +24,9 @@ verify bridge tokens against its JWKS and receive user lifecycle webhooks as sig
   caches IdP public keys independently.
 - **Bounded revocation.** If the IdP stops issuing tokens to a banned user or ended session, existing tokens
   allow access for at most about 32 minutes with the defaults ([calculation](docs/api.md#processing)).
-- **Stable user ids.** Tokens and events use the same UUIDv5 for a given IdP issuer and subject. An
-  [administrator-set override](docs/api.md#user-ids) preserves ids across IdP migrations.
+- **Stable user ids.** Tokens and events default to a UUIDv5 derived from the IdP issuer and subject.
+  A valid [administrator-set UUID](docs/api.md#user-ids) of any version takes precedence, preserving
+  the user's id across IdP migrations.
 - **Access tokens.** The bridge issues the same [token format](docs/api.md#access-token) for both IdPs.
   It signs with ES256, ES384 or the post-quantum ML-DSA-65, as the deployment's key decides, and includes
   email and phone claims only for verified values.
@@ -85,7 +86,8 @@ node scripts/smoke.ts https://id.acme.example acme
 It checks health, public keys, token exchange errors and unknown paths. It exits with `1` on a mismatch.
 Successful exchanges and webhook delivery require separate checks. Use `--header 'name: value'` for each
 extra header, such as an [ESA cookie](docs/deploy-esa.md#default-domain-and-staging). The script sends
-these headers on every request and never prints their values.
+these headers on every request. Failure output can include response bodies, so protect the logs if
+a server or proxy could echo credentials.
 
 ## Development
 

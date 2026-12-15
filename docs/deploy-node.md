@@ -132,9 +132,10 @@ server {
 
 ## Health check
 
-The image probes `http://127.0.0.1:$PORT/healthz` every second during the 10-second start period,
-then every 30 seconds. A probe succeeds only on `200`. Configuration or secret errors leave the server
-running in [failure mode](api.md#failure-mode). On Kubernetes, use `/healthz` for readiness.
+Docker probes `http://127.0.0.1:$PORT/healthz` every second until the first `200` or the end of the
+10-second start period, whichever comes first. It then uses a 30-second interval. Configuration or
+secret errors leave the server running in [failure mode](api.md#failure-mode). On Kubernetes, use
+`/healthz` for readiness.
 
 ## Logs
 

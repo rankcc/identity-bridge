@@ -2,7 +2,7 @@
 //
 //     node scripts/smoke.ts <base-url> <product-id> [--header 'name: value']...
 //
-// --header applies to every request and may contain credentials, so values are never printed.
+// Avoid logging --header values directly. Error responses may echo them in the body.
 // Repeated headers are combined; cookies use "; ", other headers ", ".
 //
 // Self-contained so deployers can run it with Node's type stripping and no installed dependencies.

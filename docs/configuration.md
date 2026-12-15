@@ -266,10 +266,14 @@ For ES384, pass `P-384` after the URL in [rotation step 1](#rotating-the-signing
 - Every deployed verifier accepts ES384 for both tokens and events. [Custom verifiers](integrate.md#other-languages)
   must check the header's `alg` against the key selected by `kid`.
 
-**Rollback.** Keep the previous `SIGNING_KEYS` available until the rollout succeeds. If no replica loaded
-or used the new key (for example, all failed with `this runtime cannot use P-384 keys`), restore the
-previous value. If any replica signed with the new key, rotate again to the previous algorithm. Keep the
-new public key in `retired` until outstanding access tokens expire and queued events have been verified.
+**Rollback.** Keep both the previous and proposed `SIGNING_KEYS` until the rollout succeeds. Restore the
+previous value alone only if you know no replica signed with the new key.
+
+Otherwise, rotate back to the previous algorithm. During a partial rollout, step 1 may read a cached
+JWKS or reach a replica that still serves the old keys. Before deploying, check the rollback key set
+against both saved versions. Include each outstanding signing key's public JWK once in `retired`,
+without `d` or `priv`. Verify that every replica publishes all expected `kid` values, then follow step 3
+to let access tokens expire and queued events finish verification.
 
 #### To ML-DSA-65
 

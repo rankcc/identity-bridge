@@ -212,9 +212,10 @@ those fields were current, in whole Unix seconds. Its meaning depends on the pro
 Avoid displaying this value as a last edit time. Since the two clocks measure different things, each
 product using this mapping must [bind a single IdP](configuration.md#rules).
 
-The bridge accepts finite numbers from `1` through the current Unix time plus `clockToleranceSeconds`,
-then rounds down. A missing or invalid profile time leaves `updated_at` out of the response token
-without failing the exchange.
+After [subject token verification](#processing), the bridge accepts finite profile times from `1` through
+the current Unix time plus `clockToleranceSeconds`, then rounds down. If the profile time is missing or
+invalid at this stage, the bridge omits `updated_at` and continues the exchange. Mapping Casdoor's
+`iat` as profile time still requires a valid `iat` during token verification.
 
 ## User ids
 
