@@ -12,7 +12,7 @@ export interface VerifierOptions {
 }
 
 export interface Verifier {
-    /** Verifies a bridge access token and returns its user. Rejects with a `BridgeTokenError`. */
+    /** Verifies a raw bridge access token and returns its user. */
     verifyAccessToken(token: string): Promise<BridgeUser>
     /** Verifies the bearer token of the request's `Authorization` header. */
     verifyRequest(request: Request): Promise<BridgeUser>
@@ -29,9 +29,8 @@ export interface BridgeProfile {
     /** An avatar URL. */
     picture?: string
     /**
-     * When the identity provider's state of this profile was current, in whole seconds since the epoch. Present when
-     * the bridge maps a time for the identity provider. Keep the profile with the latest one across access tokens and
-     * events; it is not meant for display.
+     * Profile time in whole Unix seconds, when mapped and valid. Use it to order profiles across
+     * tokens and events. It may reflect token issuance, so avoid displaying it as a last edit time.
      */
     updatedAt?: number
 }
@@ -54,10 +53,7 @@ export interface BridgeEvent {
     jti: string
     type: BridgeEventType
     userId: string
-    /**
-     * The user's profile when the event happened, which a late delivery may no longer be: compare its `updatedAt`
-     * before applying it. Empty for `user-deleted`.
-     */
+    /** Snapshot at the time of the event. Compare `updatedAt` before applying it. Empty for `user-deleted`. */
     profile: BridgeProfile
     /** When the bridge signed the event, in seconds since the epoch. */
     issuedAt: number
@@ -99,15 +95,9 @@ const EVENT_TYPES = new Map<string, BridgeEventType>([
     ['urn:identity-bridge:event:user-deleted', 'user-deleted'],
 ])
 
-// A deployment's signing key decides which of these it signs with, and its JWKS may hold keys of more than one
-// during a change. jose picks the key by kid and takes only one whose type and curve belong to the header's
-// alg, so a token cannot name one key and another key's algorithm. There is no option to narrow this: a
-// product that pinned one algorithm would lock itself out when its deployment changes keys.
-// ML-DSA-65 needs a runtime whose WebCrypto has it. Where it has not, importing the key fails and the
-// verifier reports jwks_unavailable, never an invalid token.
+// Rotations can mix algorithms in one JWKS. Accept all bridge algorithms and let jose match alg to the key.
 const ALGORITHMS = ['ES256', 'ES384', 'ML-DSA-65']
 
-// Never quotes the response
 class JwksFetchError extends Error {
     override name = 'JwksFetchError'
 }
@@ -241,8 +231,7 @@ function failureReason(error: unknown, keysFetched: () => boolean): BridgeTokenE
         return 'invalid_claims'
     }
     if (error instanceof JwksFetchError || error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) return 'jwks_unavailable'
-    // jose raises these while importing a published key it cannot use. One raised before any key set was fetched,
-    // as for a missing runtime API, is not the bridge's doing.
+    // Key import can fail on runtimes without ML-DSA. Before a JWKS is loaded, preserve runtime errors.
     if ((error instanceof TypeError || isDomException(error)) && keysFetched()) return 'jwks_unavailable'
     return undefined
 }

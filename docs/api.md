@@ -24,10 +24,9 @@ MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 ## Issuer
 
-Each deployment has one issuer: an `https` URL without a trailing slash, such as `https://id.acme.example`. It
-is the `iss` of everything the bridge signs. The bridge serves its routes at the root path, and the SDKs reach
-it at its issuer (`<issuer>/token`, `<issuer>/.well-known/jwks.json`), so use the origin the bridge is served
-at, without a path.
+Set the issuer to the bridge's HTTPS origin without a trailing slash, e.g. `https://id.acme.example`.
+The bridge uses it as `iss` in every signed token. The SDKs append `/token` and `/.well-known/jwks.json`
+to this URL, so a path prefix would miss the bridge's routes.
 
 ## Token exchange
 
@@ -68,21 +67,17 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_tok
 
 ### Processing
 
-1. The request is checked as above.
-2. `audience` must name a configured product.
-3. The subject token is decoded without verifying it, and the bridge picks the product's IdP binding whose
-   `issuer` equals the token's `iss` exactly. No network call has happened yet: JWKS URLs come only from
-   configuration, and a token from an issuer the product does not trust is refused before any fetch.
-4. The token is verified with that IdP's JWKS: the signature; `alg` in the IdP's `algorithms`; `iss`; `exp`,
-   required and in the future; `nbf`, if present; `iat`, required, not in the future and not older than
-   `maxTokenAgeSeconds`. Each time check allows `clockToleranceSeconds`.
-5. Every entry of the IdP's `requiredClaims` equals the token's claim exactly.
-6. When the binding lists them: one of the token's client ids (the claim named by `claims.clientId`, `aud` by
-   default, a string or an array) is in `clientIds`, and the token's `azp` is in `authorizedParties`.
-7. `sub` is a non-empty string.
-8. The IdP's claims are mapped to a profile ([claim mapping](configuration.md#claim-mapping)), with its
-   [profile time](#profile-time) when the IdP maps one, and the user id is derived ([user ids](#user-ids)).
-9. The access token is signed and returned. Nothing is stored.
+1. Validate the request and look up the product named by `audience`.
+2. Decode `iss` and match it exactly to one of the product's configured IdP issuers. Reject an untrusted
+   issuer before any network request. Only the configuration supplies JWKS URLs.
+3. Check the signature against that IdP's JWKS, the `alg` allowlist and `iss`. Require a future `exp` and
+   an `iat` no later than now and no older than `maxTokenAgeSeconds`. Check `nbf` if present. All time
+   checks allow `clockToleranceSeconds`.
+4. Match each `requiredClaims` value exactly. If `clientIds` is configured, at least one client id from
+   `claims.clientId` (default `aud`, a string or array) must match. If `authorizedParties` is configured,
+   it must include the token's `azp`.
+5. Require a non-empty string `sub`, [map the profile](configuration.md#claim-mapping) and derive the
+   [user id](#user-ids). Sign and return the access token without storing it.
 
 The bridge does not check session or account status at the IdP. Once the IdP stops issuing tokens to a user,
 the remaining access window is at most `maxTokenAgeSeconds + clockToleranceSeconds + tokenTtlSeconds`, plus
@@ -128,11 +123,9 @@ An [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) body,
 
 For the reason a token was rejected, look up the request's [log code](configuration.md#log-codes).
 
-When a request breaks several rules, the first that applies decides the answer: the content type, the body
-size, a repeated `audience` (`invalid_target`), any other repeated parameter (`invalid_request`), a missing
-`grant_type` (`invalid_request`), another grant type (`unsupported_grant_type`), `resource`
-(`invalid_target`), `scope` (`invalid_scope`), then the remaining parameter rules (`invalid_request`), then the
-product.
+Validation stops at the first error. The bridge checks content type, body size, repeated `audience`
+(`invalid_target`), other repeated **recognized** parameters (`invalid_request`), missing `grant_type`,
+unsupported grant type, `resource`, `scope`, remaining parameter rules and finally the product.
 
 A client may retry `503 temporarily_unavailable` with the same IdP token. Do not automatically retry other
 errors: inspect the error and bridge logs first. The [client SDK](../packages/client/README.md#how-it-works)
@@ -182,11 +175,11 @@ Header:
 | `jti` | always | A random UUID v4 |
 | `idp` | always | The IdP's id from configuration. Informational: products MUST NOT branch on it |
 | `region` | if configured | The deployment's label, such as `us` or `cn` |
-| `email` | if verified | Only an email the IdP marks verified; a string containing `@` |
-| `phone_number` | if verified and E.164 | Only a verified number in E.164 form. One the IdP stores as a national number and a region is joined first ([Casdoor](idp-casdoor.md#phone-numbers)) |
+| `email` | if verified | A string containing `@`. Verification follows the [claim mapping](configuration.md#claim-mapping) |
+| `phone_number` | if verified and E.164 | An international number, assembled from the national number and region when configured ([Casdoor](idp-casdoor.md#phone-numbers)) |
 | `name` | if present | The display name, trimmed, not empty |
 | `picture` | if present and `https` | The avatar URL as given, without userinfo, spaces, control characters or backslashes |
-| `updated_at` | if the IdP maps `updatedAt` and its value is a valid time | When the IdP's state of the profile claims above, their absence included, was current ([profile time](#profile-time)) |
+| `updated_at` | if mapped and valid | When the profile, including any missing fields, was current ([profile time](#profile-time)) |
 
 There is no `email_verified` claim: an `email` present is verified by definition, and so is a `phone_number`.
 The token carries no roles, permissions or groups; authorization stays in each product.
@@ -208,21 +201,21 @@ accept an event as an access token that never expires.
 
 ### Profile time
 
-`updated_at` lets a product keep the newest profile when access tokens and events arrive out of order, from
-several devices, or redelivered. It is whole seconds since the epoch, and means the IdP's state of the profile
-was current at that time:
+Use `updated_at` to [order profiles](integrate.md#data-rules) from tokens and events. It records when
+those fields were current, in whole Unix seconds. Its meaning depends on the provider.
 
-- For Clerk, the user's last update, from the session token claim `{{user.updated_at}}`
-  ([setup](idp-clerk.md#session-token)). Not the Clerk token's `iat`: Clerk can mint a token with a new `iat`
-  and claims copied from an earlier token.
-- For Casdoor, the Casdoor token's `iat`. Casdoor reads the user from its store when it issues a token, so the
-  profile was current then, and no change happened between its last update and that time.
+- [Clerk](idp-clerk.md#session-token) supplies the user's last update via `{{user.updated_at}}`. Clerk
+  can issue a new `iat` while reusing older claims.
+- [Casdoor](idp-casdoor.md#token-format) uses `iat` because it reads the user at issuance. This time
+  can be later than the last profile edit.
 
-So for Casdoor it is not a last-update time. Compare it; do not show it as one. For the same reason, times of
-different IdPs do not compare, and an IdP can map one only if every product bound to it is bound to no other IdP
-([configuration](configuration.md#rules)). The bridge floors a fractional value, and leaves it out, without
-failing the exchange, when the mapped claim is absent, is not a finite number of at least 1, or is later than
-now plus the IdP's `clockToleranceSeconds`. [integrate.md](integrate.md#data-rules) shows how a product uses it.
+Avoid displaying this value as a last edit time. Since the two clocks measure different things, each
+product using this mapping must [bind a single IdP](configuration.md#rules).
+
+After [subject token verification](#processing), the bridge accepts finite profile times from `1` through
+the current Unix time plus `clockToleranceSeconds`, then rounds down. If the profile time is missing or
+invalid at this stage, the bridge omits `updated_at` and continues the exchange. Mapping Casdoor's
+`iat` as profile time still requires a valid `iat` during token verification.
 
 ## User ids
 
@@ -267,13 +260,12 @@ Admin ([Casdoor setup](idp-casdoor.md#user-id-override)).
 
 The active key comes first, then the retired keys. Only public members are published. `kid` is the key's
 [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint: over `crv`, `kty`, `x` and `y` for an EC key,
-over `alg`, `kty` and `pub` for an AKP key. A verifier that meets an unknown `kid` should fetch the set again,
-as jose and the server SDK do.
+over `alg`, `kty` and `pub` for an AKP key. Refresh on an unknown `kid`, allowing for the server SDK's
+[30-second cooldown](configuration.md#rotating-the-signing-key).
 
 ### Signing algorithm
 
-A key is one of three kinds, and the key decides the algorithm: the curve of an EC key, the `alg` of an AKP
-key.
+The active key determines the signing algorithm for both access tokens and events.
 
 | Key | `alg` | Signature |
 |---|---|---|
@@ -281,21 +273,14 @@ key.
 | `kty` `EC`, `crv` `P-384` | `ES384` | ECDSA with SHA-384: 96 bytes, `r` then `s` |
 | `kty` `AKP`, `alg` `ML-DSA-65` | `ML-DSA-65` | ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) over the signing input, with an empty context: 3309 bytes |
 
-An AKP key is an ML-DSA key: `pub` is its public key, 1952 bytes, base64url without padding.
+The bridge encodes the 1952-byte ML-DSA-65 public key in `pub` as unpadded base64url.
 
-Access tokens and events are signed with the active key, so with its algorithm. A deployment has no other
-setting for it, and changes algorithm by making a key of another kind active. While it does, its JWKS holds
-keys of both, as in the example above: tokens of the old key stay valid until they expire.
+During [rotation](configuration.md#rotating-the-signing-key), the JWKS can contain keys for multiple
+algorithms. Verifiers must support all three and require the header's `alg` to match the key selected
+by `kid`. Retain old public keys while outstanding tokens and queued events still need verification.
 
-A verifier therefore accepts all three algorithms, and takes the algorithm from the key, never from the token
-alone: the header's `alg` must be the `alg` of the JWKS key that `kid` names. A verifier that chose the
-algorithm from the header and the key from `kid`, each on its own, would check a signature in a way no key
-was meant for. A verifier that lacks an algorithm rejects every token of a deployment once that deployment's
-active key signs with it.
-
-An ML-DSA-65 signature makes a token long: an access token is about 5 KB, where one signed with ES384 is about
-0.5 KB, and it travels in the `Authorization` header of every request to a product
-([what to check first](configuration.md#to-ml-dsa-65)).
+An ML-DSA-65 access token is about 5 KB (ES384 about 0.5 KB). [Check header limits](configuration.md#to-ml-dsa-65)
+before switching.
 
 ## Health
 
@@ -349,8 +334,10 @@ A source with `type: "clerk"` receives Clerk's webhooks, which Clerk sends throu
   bridge's clock, either way.
 - **Event id.** The `svix-id` header, which stays the same when Svix delivers the message again
   ([Svix][svix-verify]).
+- **Body.** The envelope must contain a string `type` and an object `data`, even for ignored types.
+  Otherwise the bridge logs `bad_payload`.
 - **Mapping.** `user.created` → `user-created`, `user.updated` → `user-updated`, `user.deleted` →
-  `user-deleted`. Any other type is ignored.
+  `user-deleted`. Other types are ignored.
 - **Subject.** `data.id`, a non-empty string, else `bad_payload`.
 - **Override.** When the source has a `uidField`, which for Clerk is always `external_id`:
   `data.external_id`. Clerk sends it in all three user events ([user][clerk-user-json],
@@ -367,9 +354,10 @@ A source with `type: "casdoor"` receives a Casdoor webhook. Casdoor does not sig
 configured to send a secret header ([Casdoor][casdoor-webhooks]).
 
 - **Authentication.** `Authorization: Bearer <secret>`, compared in constant time.
-- **Body.** A Casdoor record ([records][casdoor-records]), with the members `id`, `action`, `organization`,
-  `user`, `object` (a JSON string), `response` and `extendedUser`, among others. A record whose `id` is not a
-  positive integer, or whose `action`, `organization` or `response` is not a string, is `bad_payload`.
+- **Body.** A [Casdoor record][casdoor-records] requires a positive safe integer `id` (at most
+  `9007199254740991`) and strings `action`, `organization` and `response`. Invalid records yield
+  `bad_payload`. For mapped actions that pass the filters below, `object` must encode a JSON object
+  as a string.
 - **Event id.** The record's `id`, in decimal, such as `4102`: the id Casdoor stored the record under
   ([source][casdoor-add-record]). A `new-user` record is stored apart from the record of the request that
   created the user ([source][casdoor-new-user]), so the two have different ids. Casdoor before 4.28 sent the
@@ -442,15 +430,14 @@ Header:
 
 | Event type URI | Payload |
 |---|---|
-| `urn:identity-bridge:event:user-created` | The profile: `email`, `phone_number`, `name`, `picture`, each only when known and, for email and phone, verified, with the same rules as the access token; and `updated_at`, below |
-| `urn:identity-bridge:event:user-updated` | The same profile, with current values |
+| `urn:identity-bridge:event:user-created` | Profile fields follow the [access token](#access-token) rules, with event time sources below |
+| `urn:identity-bridge:event:user-updated` | Same fields, as of the update |
 | `urn:identity-bridge:event:user-deleted` | `{}` |
 
-`updated_at` has the access token's meaning ([profile time](#profile-time)) and is compared with it directly. It
-is present when the source's IdP maps `updatedAt`, so that events and tokens carry times together, and when
-the payload gives a valid time: for Clerk, the payload's `data.updated_at`, or its `timestamp` when that is not a
-valid time, both in milliseconds and floored to seconds; for Casdoor, the record's `createdTime`. It comes from the
-IdP's payload, so a redelivery carries the same time however late it arrives, unlike `iat`.
+The bridge includes [profile time](#profile-time) only when `updatedAt` is mapped and the payload
+supplies a valid time. Clerk uses `data.updated_at`, falling back to `timestamp` if needed. Both are
+in milliseconds. Casdoor uses the record's `createdTime`. Compare `updated_at` in whole seconds across
+events and access tokens. A redelivery gets a fresh signing time (`iat`), which cannot order profiles.
 
 An example payload, for the Clerk source `clerk-acme`, the `svix-id` `msg_2pVYk0Example`, and the user
 `user_2pVYk0Example` of the IdP issuer `https://clerk.acme.example`, without an override:

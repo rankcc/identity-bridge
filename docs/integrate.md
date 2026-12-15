@@ -148,24 +148,18 @@ export async function me(request: Request): Promise<Response> {
 }
 ```
 
-`createVerifier` fixes every check of [api.md](api.md#access-token), the `typ` check included, and throws at
-start-up when `issuer` or `audience` is missing. The [server README](../packages/server/README.md) has the
-full API.
+`createVerifier` checks [access tokens](api.md#access-token), including `typ`, and rejects missing
+`issuer` or `audience` options at startup. See the [server SDK reference](../packages/server/README.md).
 
 ### Other languages
 
-Use a JWT library that supports ES256, ES384, ML-DSA-65 and a JWKS. Check every rule for an
-[access token](api.md#access-token), require `exp` to be present, and check that `sub` is a user id: a
-lowercase UUID ([user ids](api.md#user-ids)).
+Use a JWT library with JWKS support and follow the [access token checks](api.md#access-token).
+Require a lowercase UUID `sub`, `exp` and the access token `typ`. Skipping both `typ` and `exp` could
+let a signed event grant permanent API access.
 
-Configure or implement the `typ` check explicitly. A verifier that also fails to require `exp` could accept
-an event as an access token that never expires ([why](api.md#access-token)).
-
-ML-DSA-65 is a post-quantum signature, and not every JWT library has it yet. A verifier without it works
-for a deployment that signs with ES256 or ES384, and rejects every token once the deployment signs with
-ML-DSA-65, so the operator of the deployment has to know before
-[changing the algorithm](configuration.md#changing-the-algorithm). A token signed with ML-DSA-65 is about
-5 KB: whatever stands in front of the backend must take an `Authorization` header of that size.
+Check support for ES256, ES384 and ML-DSA-65. If your verifier supports only the EC algorithms, tell
+the operator before they [switch to ML-DSA-65](configuration.md#to-ml-dsa-65). The switch would break
+verification of all newly issued tokens and events.
 
 #### Go
 
@@ -488,22 +482,18 @@ A product that sets `events.url` in the bridge configuration receives a POST for
 webhook sources that list it ([fan-out](api.md#fan-out)). The body is the event token itself, with
 `Content-Type: application/secevent+jwt`.
 
-1. **Verify it** like an access token, but with `typ` `secevent+jwt` and without requiring `exp`: events have
-   none ([rules](api.md#event-token)). `verifyEvent` of the server SDK does this.
-2. **Process each `jti` once.** The same event arrives again whenever the IdP redelivers a webhook, which it
-   does after any product's delivery fails. Record the `jti` in the same transaction as the change it causes,
-   so a crash between the two cannot apply an event twice or lose it.
-3. **Keep deleted users deleted.** Events arrive in no fixed order: an event an IdP redelivers can arrive after
-   a later one, as Clerk warns ([Clerk](https://clerk.com/docs/guides/development/webhooks/overview)). Profiles
-   carry an `updated_at` to order them by ([data rules](#data-rules)); deletions need more. A late
-   `user-created` or `user-updated` has its own `jti`, so it passes the check above; on a `user-deleted`, keep
-   a tombstone for the id, and skip upserts for ids that have one. Take a lock on the user id first: two events
-   for one user can arrive at once, and without it an upsert that found no tombstone can commit after the
-   deletion that wrote one.
-4. **Answer `202`** once the transaction has committed. Any `2xx` counts as delivered; any other answer, a
-   redirect included, makes the bridge answer the IdP with `502`, allowing the IdP to retry. The
-   bridge waits 5 seconds for an answer. Refuse an event that does not verify with `400` and the error body of
-   [RFC 8935 §2.3](https://www.rfc-editor.org/rfc/rfc8935#section-2.3), as the [API](api.md#event-token) asks.
+1. **Verify the event.** Use `verifyEvent` or follow the [event token rules](api.md#event-token).
+   Require `typ` `secevent+jwt`. Events have no `exp`.
+2. **Process each `jti` once.** If any product's delivery fails, the IdP may redeliver the entire webhook.
+   Record `jti` and apply the change in one transaction so a crash cannot split the two operations.
+3. **Keep deleted users deleted.** [Delivery order can vary](https://clerk.com/docs/guides/development/webhooks/overview).
+   A late creation or update has its own `jti` and can pass deduplication. Lock the user id before
+   checking or writing a deletion tombstone. Skip upserts for tombstoned users. Without the lock, an
+   upsert could commit after a concurrent deletion.
+4. **Answer `202`** once the transaction commits. The bridge waits 5 seconds and counts any `2xx` as
+   delivered. A timeout or any other status, including a redirect, results in `502` to the IdP. Return
+   `400` with an [RFC 8935 error body](https://www.rfc-editor.org/rfc/rfc8935#section-2.3) for an invalid
+   event and `503` if the verifier cannot obtain or use the keys.
 
 ```ts
 import { BridgeTokenError, createVerifier, type BridgeEvent } from '@rankcc/identity-bridge-server'

@@ -30,10 +30,10 @@ see [Development](../README.md#development) for prerequisites and CI coverage.
 
 - One organization per product: it is the product's user pool.
 - One application per client: web, App, WeChat mini program ([applications][casdoor-application]).
-- Each application's client id in the product's binding, under `clientIds`:
+- List each application's client id in the product's `idps` array.
 
   ```json
-  "idps": [{ "idp": "casdoor", "clientIds": ["<web client id>", "<app client id>", "<mini program client id>"] }]
+  [{ "idp": "casdoor", "clientIds": ["<web client id>", "<app client id>", "<mini program client id>"] }]
   ```
 
 On a shared instance every organization has the same issuer, so neither the issuer nor `requiredClaims` can
@@ -84,11 +84,9 @@ With `JWT-Custom`, a selected field becomes a claim in camel case, and `Properti
 claim named `<key>` ([source][casdoor-custom-claims]). Fields that are not selected are not in the token.
 Phone numbers take two more fields and a decision: see [Phone numbers](#phone-numbers).
 
-Map `"updatedAt": "iat"` to give tokens and events a [profile time](api.md#profile-time). Casdoor builds each
-token from the user it loads from its store at that moment: when it issues an authorization code
-([source][casdoor-code-user]), which the client exchanges within minutes, and on every refresh
-([source][casdoor-refresh-user]). A token's `iat` is therefore a time at which its profile was current. Do not
-select the user's `UpdatedTime` for it: API callers and syncers can set it, and some writes leave it unchanged.
+Map `"updatedAt": "iat"` for [profile time](api.md#profile-time). Casdoor reads the stored user when
+[issuing an authorization code][casdoor-code-user] and on [each refresh][casdoor-refresh-user]. Avoid
+`UpdatedTime` because API callers and syncers can set it and some writes leave it unchanged.
 
 The IdP record sets `requiredClaims` to `{"tokenType": "access-token"}`. Casdoor's access, refresh and ID
 tokens are all JWTs signed with the same key, with the same `iss`; only `tokenType` tells them apart
@@ -126,17 +124,16 @@ may map `updatedAt` ([user ids](api.md#user-ids)).
 
 ## Phone numbers
 
-Casdoor stores a phone number as a national number and a region, such as `13800138000` and `CN`, and keeps no
-verification flag for it ([source][casdoor-user-fields]). The bridge therefore issues no phone number until the
-IdP's claims say to trust Casdoor's handling of it. Select the token fields `Phone` and `CountryCode`, and add:
+Casdoor stores a national number and region, such as `13800138000` and `CN`, without a verification flag
+([source][casdoor-user-fields]). Check the verification requirements below before trusting these numbers.
+Select `Phone` and `CountryCode` in the token and merge these fields into the IdP's `claims` object.
 
 ```json
-"claims": { "phone": "phone", "phoneRegion": "countryCode", "phoneVerified": true }
+{ "phone": "phone", "phoneRegion": "countryCode", "phoneVerified": true }
 ```
 
-The bridge joins the two into an E.164 number, `+8613800138000`, in access tokens and in `user-created` events.
-A number that makes none with its region is left out: an unknown region, a trunk prefix (`013800138000`), a
-number already in international form.
+The bridge emits `+8613800138000` in access tokens and `user-created` events. It drops numbers with
+unknown regions, leading zeros or an existing international prefix such as `+86`.
 
 Casdoor stores the national number as an integer, so without any leading zero ([source][casdoor-phone-integer]).
 Where that zero belongs to the number, as in Italian fixed lines and the numbers of Côte d'Ivoire and Congo,
@@ -297,10 +294,9 @@ organization that enables it ([source][casdoor-soft-delete]), or a deletion that
 Casdoor answers `ok` too ([source][casdoor-unaffected]). Products therefore create users on first sight, whether
 from an event or a token ([integrate.md](integrate.md#data-rules)).
 
-With `"updatedAt": "iat"` mapped, a `user-created` carries the record's `createdTime` as its `updated_at`. Casdoor
-sets it on the server ([source][casdoor-record-time]) when it records the request, after the sign-up is done
-([source][casdoor-after-request]), and a retry sends the same record.
-The user object's own `createdTime` and `updatedTime` are not used, as API callers can set them.
+With `"updatedAt": "iat"`, a `user-created` event uses the record's `createdTime` when valid. Casdoor
+[sets it on the server][casdoor-record-time] [after sign-up][casdoor-after-request] and reuses it on retry.
+API callers can set the user object's own timestamps, so the bridge ignores them.
 
 ## WeChat mini programs
 

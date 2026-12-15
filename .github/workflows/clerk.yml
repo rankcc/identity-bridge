@@ -28,8 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The kind for a new deployment and the post-quantum kind: the bridge signs ES384 with one, ML-DSA-65 with
-        # the other. Each run makes its own users, so the two can share the instance at the same time.
+        # Each job creates its own users, so they can share the development instance.
         key: [P-384, ML-DSA-65]
     steps:
       - name: Checkout code

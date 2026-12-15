@@ -24,7 +24,6 @@ const PROFILE_CLAIMS = {
     picture: 'https://img.acme.example/ada.png',
 }
 
-// The claims of an access token for product acme under the Clerk configuration, before any profile claims
 const ACME_CLAIMS = {
     iss: 'https://id.acme.example',
     sub: USER,
@@ -229,10 +228,8 @@ describe('mintEventToken', () => {
     })
 })
 
-// The algorithm comes from the active key and from nothing else
 describe('tokens of a P-384 key', () => {
     async function setupP384(): Promise<{ keys: SigningKeys; config: Config }> {
-        // A retired P-256 key is in the set, as in the middle of a change of algorithm
         return { keys: await importSigningKeys((await bridgeSigningKeys(1, 'P-384', 'P-256')).json), config: parseConfig(clerkConfigJson) }
     }
     const signatureBytes = (token: string) => atob(token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')).length
@@ -244,7 +241,7 @@ describe('tokens of a P-384 key', () => {
         expect(signatureBytes(token)).toBe(96)
         const { payload } = await verify(token, keys, { typ: 'at+jwt' })
         expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
-        // A verifier that accepts only ES256 refuses it, which is why verifiers change first
+        // Deploy verifier support before rotating the signing key.
         await expect(jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256'] })).rejects.toThrow()
     })
 
@@ -260,7 +257,6 @@ describe('tokens of a P-384 key', () => {
 
 describe('tokens of an ML-DSA-65 key', () => {
     async function setupMlDsa(): Promise<{ keys: SigningKeys; config: Config }> {
-        // A retired P-384 key is in the set, as in the middle of the move to ML-DSA-65
         return { keys: await importSigningKeys((await bridgeSigningKeys(1, 'ML-DSA-65', 'P-384')).json), config: parseConfig(clerkConfigJson) }
     }
     const signatureBytes = (token: string) => atob(token.split('.')[2]!.replace(/-/g, '+').replace(/_/g, '/')).length
@@ -272,10 +268,9 @@ describe('tokens of an ML-DSA-65 key', () => {
         expect(signatureBytes(token)).toBe(3309)
         const { payload } = await verify(token, keys, { typ: 'at+jwt' })
         expect(payload).toStrictEqual({ ...ACME_CLAIMS, ...PROFILE_CLAIMS })
-        // docs/api.md tells products to expect about 5 KB in the Authorization header of every request
+        // Keep the documented Authorization header size estimate in sync.
         expect(token.length).toBeGreaterThan(4500)
         expect(token.length).toBeLessThan(6000)
-        // A verifier that accepts only the EC algorithms refuses it, which is why verifiers change first
         await expect(jwtVerify(token, createLocalJWKSet(keys.jwks), { algorithms: ['ES256', 'ES384'] })).rejects.toThrow()
     })
 

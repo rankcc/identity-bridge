@@ -1,7 +1,6 @@
 import type { ClaimMapping, Config, IdpAlgorithm, IdpBinding, IdpConfig, ProductConfig, WebhookSourceConfig } from './types'
 
-// Prefixed with the JSON path of the offending value; quotes configuration values cut to 64 characters, never the
-// raw input
+// Diagnostics may quote truncated configuration values, never the raw document.
 export class ConfigError extends Error {
     override name = 'ConfigError'
 
@@ -105,7 +104,7 @@ function parseClaims(at: At | undefined): ClaimMapping {
         phoneVerified: flag('phoneVerified', 'phone_number_verified'),
         name: name('name', 'name'),
         picture: name('picture', 'picture'),
-        // No default: iat would be wrong for Clerk, and products cannot go back once they store times
+        // Clerk may reuse older claims with a new iat, so profile time requires an explicit mapping.
         ...present('updatedAt', claims?.optional('updatedAt')?.nonEmptyString()),
     }
 }
@@ -126,8 +125,7 @@ function parseProduct(at: At, id: string, idps: Idps, allBound: Bound[]): Produc
         const first = bound.findIndex((other) => other.binding.idp === binding.idp)
         if (first !== index) idpAt.fail(`idp ${quote(binding.idp)} is already bound at idps[${first}]`)
     })
-    // A product compares times per user, and ids can be shared across IdPs by the override, but each IdP's time
-    // means something else: Casdoor's is when the token was issued, Clerk's when the user last changed
+    // A uid override can span IdPs whose profile times measure different things.
     if (bound.length > 1) {
         for (const { idpAt, binding } of bound) {
             if (idps[binding.idp]?.claims.updatedAt === undefined) continue
@@ -316,8 +314,7 @@ class At {
         return { raw, url }
     }
 
-    // Compared exactly with a token's iss. new URL() adds a trailing slash itself and reports an empty search
-    // for a bare "?", so the raw string is checked, not href.
+    // Match iss literally. URL normalizes trailing slashes and hides empty queries and fragments.
     issuer(): string {
         const { raw, url } = this.httpsUrl()
         if (/[/?#]$/.test(raw)) this.fail('must not end with "/", "?" or "#"')

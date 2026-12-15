@@ -1,8 +1,7 @@
 # @rankcc/identity-bridge-server
 
-Server SDK for [identity-bridge](https://github.com/rankcc/identity-bridge). It verifies, in your product's
-backend, the bridge access tokens your clients send and the user lifecycle events the bridge delivers.
-Clients get the tokens with
+Use this SDK in your backend to verify [identity-bridge](https://github.com/rankcc/identity-bridge) access
+tokens and user lifecycle events. Clients can obtain access tokens with
 [`@rankcc/identity-bridge-client`](https://www.npmjs.com/package/@rankcc/identity-bridge-client).
 
 Web APIs only, with [jose](https://github.com/panva/jose) as its one dependency. Runs on Node.js 22.12 or newer,
@@ -45,13 +44,12 @@ async function me(request: Request): Promise<Response> {
 
 `verifyAccessToken(token)` does the same for a token you already hold.
 
-`userId` is the user's id in the bridge, the same from every client and in every event: key your own data by
-it. The token carries no roles or permissions; authorization stays in your product. The identity provider the
-user signed in with is deliberately not exposed, so that no product logic depends on it.
+Key your data by `userId`, which is stable across clients and events. Your product manages roles and
+permissions. The SDK omits the token's `idp` claim so authorization stays independent of the provider.
 
 ### Events
 
-The bridge POSTs each event to your product's events URL, the event token being the whole request body:
+Pass the entire POST body to `verifyEvent`.
 
 ```ts
 async function events(request: Request): Promise<Response> {
@@ -62,13 +60,13 @@ async function events(request: Request): Promise<Response> {
         if (!(error instanceof BridgeTokenError)) throw error
         return new Response(null, { status: error.reason === 'jwks_unavailable' ? 503 : 400 })
     }
-    await applyOnce(event) // atomically record jti and apply the event
+    await applyOnce(event)
     return new Response(null, { status: 202 })
 }
 ```
 
-`applyOnce` stands for your own code: it records the `jti` and applies the change in one transaction. The
-bridge counts any `2xx` as delivered and reports anything else to the IdP as a failure, so the IdP redelivers.
+Implement `applyOnce` to record `jti` and apply the change in one transaction. Any `2xx` counts as
+success. Otherwise the bridge reports failure to the IdP, which may redeliver the whole webhook.
 See the
 [event handling example](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#consuming-events)
 for deduplication, ordering, deletion handling and the RFC 8935 error body a refusal should carry.
@@ -87,8 +85,8 @@ for deduplication, ordering, deletion handling and the RFC 8935 error body a ref
 Invalid options fail at startup: `TypeError` if `issuer` or `audience` is not a non-empty string, the JWKS URL
 cannot be parsed, or the tolerance is not a number; `RangeError` for a tolerance outside `0` to `60` or `NaN`.
 
-The keys are cached for 10 minutes; a token whose key is not among them makes the verifier fetch the keys
-again, at most once every 30 seconds. A fetch that has not completed after 5 seconds fails.
+The verifier caches keys for 10 minutes. An unknown key triggers a refresh only if the last successful
+fetch was at least 30 seconds ago. Each fetch times out after 5 seconds.
 
 Returns a verifier with:
 
@@ -97,12 +95,14 @@ Returns a verifier with:
   header.
 - `verifyEvent(body: string): Promise<BridgeEvent>`: verifies the body of an event delivery.
 
-An access token must be signed by a key of the bridge with that key's algorithm, ES256, ES384 or ML-DSA-65, have `typ`
-`at+jwt` (or `application/at+jwt`), be issued by `issuer` for `audience`, carry `exp`, `iat` and `sub`, and
-not have expired. An event must be signed the same way, have `typ` `secevent+jwt` (or `application/secevent+jwt`),
-be issued by `issuer` for `audience`, carry `iat`, `jti` and `sub`, and hold exactly one event of a known
-type. Events carry no `exp`. Both kinds of token are signed with the same keys, so the `typ` check is what
-keeps an event, which never expires, from being accepted as an access token.
+Both token types require a valid bridge signature (ES256, ES384 or ML-DSA-65 matching the key), the
+configured issuer and audience, `iat` and `sub`. The `typ` check keeps events from granting API access.
+Both values below also accept the `application/` prefix.
+
+| Token | `typ` | Additional requirements |
+|---|---|---|
+| Access | `at+jwt` | `exp` within the configured clock tolerance or in the future |
+| Event | `secevent+jwt` | Non-empty `jti` and exactly one known event. The bridge omits `exp` |
 
 ### `BridgeUser`
 
@@ -113,7 +113,7 @@ keeps an event, which never expires, from being accepted as an access token.
 | `phoneNumber` | `string?` | E.164, present only when the identity provider verified it. |
 | `name` | `string?` | Display name. |
 | `picture` | `string?` | Avatar URL. |
-| `updatedAt` | `number?` | When the identity provider's state of this profile was current, in whole seconds since the epoch. Present when the deployment maps a time for the identity provider. Keep the profile with the latest `updatedAt` across access tokens and events ([integrate.md](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#data-rules)); not meant for display. |
+| `updatedAt` | `number?` | Profile time in whole Unix seconds. Omitted if the mapping or a valid source time is missing. Use it to [order profiles](https://github.com/rankcc/identity-bridge/blob/main/docs/integrate.md#data-rules) across tokens and events. |
 | `region` | `string?` | The bridge deployment's region label, such as `us`, when it has one. |
 | `expiresAt` | `number` | When the token expires, in seconds since the epoch. |
 
@@ -124,7 +124,7 @@ keeps an event, which never expires, from being accepted as an access token.
 | `jti` | `string` | The event's id, the same on every delivery of the event. |
 | `type` | `'user-created' \| 'user-updated' \| 'user-deleted'` | What happened. |
 | `userId` | `string` | The user's id, as in `BridgeUser`. |
-| `profile` | `{ email?, phoneNumber?, name?, picture?, updatedAt? }` | The user's profile when the event happened, with the same rules as `BridgeUser`; a late delivery may no longer be current, so compare `updatedAt`. Empty for `user-deleted`. |
+| `profile` | `BridgeProfile` | The event's snapshot of `email`, `phoneNumber`, `name`, `picture` and `updatedAt`. All fields are optional. Empty for `user-deleted`. |
 | `issuedAt` | `number` | When the bridge signed the event, in seconds since the epoch. |
 
 ### `BridgeTokenError`
@@ -138,7 +138,7 @@ above rethrow them.
 | `reason` | Meaning |
 |---|---|
 | `missing` | No token: an empty token, or no `Authorization: Bearer` header. |
-| `malformed` | Not a well-formed token, or a time claim that is not a number. |
+| `malformed` | Malformed token or non-numeric `iat`, `exp` or `nbf`. |
 | `wrong_algorithm` | Not signed with ES256, ES384 or ML-DSA-65. |
 | `unknown_key` | No single key of the bridge matches the token's `kid` and `alg`. |
 | `bad_signature` | The signature does not verify. |
@@ -146,22 +146,17 @@ above rethrow them.
 | `wrong_type` | The wrong kind of token, such as an event given to `verifyAccessToken`. |
 | `wrong_issuer` | Issued by another bridge, or no issuer. |
 | `wrong_audience` | Issued for another product, or no audience. |
-| `invalid_claims` | A required claim is missing or invalid, the token is not valid yet, or the event is not exactly one known event. |
-| `jwks_unavailable` | The bridge's keys could not be fetched or used. Try again later. Also what a runtime without ML-DSA reports for an ML-DSA-65 key: see [ML-DSA-65](#ml-dsa-65). |
+| `invalid_claims` | Missing or invalid claims (including a non-numeric `updated_at`), a token that is not yet valid, or an invalid event structure. |
+| `jwks_unavailable` | The verifier could not fetch or use the keys. Check runtime support for [ML-DSA-65](#ml-dsa-65). |
 
 ## ML-DSA-65
 
-A deployment whose signing key is an ML-DSA-65 key signs its tokens and events with ML-DSA-65. The verifier
-checks them with the WebCrypto of the runtime it runs in, which must have the algorithm:
+To verify ML-DSA-65 signatures, use a runtime with ML-DSA support in WebCrypto. On Cloudflare Workers,
+enable `webcrypto_modern_algorithms` in `compatibility_flags`. This opt-in API may change.
 
-- **Cloudflare Workers**: add `webcrypto_modern_algorithms` to `compatibility_flags`. It is opt-in, and
-  Cloudflare says the API behind it may change.
-- **Node.js**: a version whose WebCrypto has ML-DSA.
-
-Without it the verifier rejects with `jwks_unavailable`, not with a reason that says the token is invalid:
-answer 503 as the examples do, so that users are not signed out over it. Tokens are about 5 KB, in the
-`Authorization` header of every request: check that every proxy in front of the product takes a header of
-that size.
+If the runtime cannot import the key, the verifier reports `jwks_unavailable`. Return `503` so clients
+keep users signed in. Check that your proxies accept `Authorization` headers large enough for these
+access tokens (about 5 KB).
 
 ## Module format
 

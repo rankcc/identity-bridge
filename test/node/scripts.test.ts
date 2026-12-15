@@ -57,12 +57,11 @@ async function bridge(env: Record<string, string | undefined>): Promise<string> 
 
 type Jwks = { keys: Record<string, unknown>[] }
 
-// A throwaway signing key document: a private key of one kind, and a retired public key of another if given
 async function signingKeys(kind: BridgeKeyKind, retiredKind?: BridgeKeyKind): Promise<string> {
     return (await bridgeSigningKeys(retiredKind === undefined ? 0 : 1, kind, retiredKind)).json
 }
 
-// In front of a bridge, passing every answer through but the JWKS, which it edits
+// Intercept only JWKS responses so the other smoke checks still hit the bridge.
 async function tampered(origin: string, edit: (jwks: Jwks) => Jwks): Promise<string> {
     const server = createServer(async (req, res) => {
         let body = ''
@@ -78,8 +77,7 @@ async function tampered(origin: string, edit: (jwks: Jwks) => Jwks): Promise<str
     return listen(server)
 }
 
-// In front of a bridge, answering 401 to a request without every one of the headers, as the ESA debug domain does
-// without its access cookie
+// Simulate the ESA debug domain's required access cookie.
 async function guarded(origin: string, required: Record<string, string>): Promise<string> {
     const server = createServer(async (req, res) => {
         let body = ''
@@ -106,7 +104,6 @@ function hostsIn(value: unknown): string[] {
 describe('dev-env script', () => {
     it('prints a test configuration, a signing key and a secret per webhook source, one NAME=value per line', async () => {
         const env = await devEnv()
-        // A local bridge signs ES384, as a new deployment does with the P-384 key docs/configuration.md recommends
         expect(JSON.parse(env.SIGNING_KEYS!).active.crv).toBe('P-384')
         const config = JSON.parse(env.BRIDGE_CONFIG!) as { webhookSources: Record<string, unknown> }
         const secretNames = Object.keys(config.webhookSources).map(webhookSecretName)
@@ -149,8 +146,6 @@ describe('smoke script', () => {
         expect((await run('smoke.ts', `${origin}/`, 'acme')).code).toBe(0)
     })
 
-    // A deployment may sign with any of the three algorithms, and holds keys of two while it changes from one to
-    // another
     it.each([
         // The dev-env values cover P-384 alone
         ['only a P-256 key', ['P-256']],
@@ -201,7 +196,6 @@ describe('smoke script', () => {
         expect(stdout.match(/^FAIL .*$/gm)).toHaveLength(1)
     })
 
-    // A JWKS that carries one has published a signing key
     it.each<[string, (jwks: Jwks) => Jwks, string]>([
         ['the EC private key d', ({ keys }) => ({ keys: keys.map((key) => ({ ...key, d: 'c2VjcmV0LXByaXZhdGUta2V5' })) }), 'd'],
         [

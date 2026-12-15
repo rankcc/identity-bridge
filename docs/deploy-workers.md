@@ -16,12 +16,12 @@ cd identity-bridge
 npm ci
 ```
 
-The repository's `wrangler.jsonc` names the entry, `src/runtimes/workers.ts`, and the compatibility date, turns
-[Workers Logs](#logs) on, and holds nothing deployment-specific: no routes, and `workers_dev` and preview URLs
-off ([configuration][cf-wrangler-config]). It also sets the compatibility flag `webcrypto_modern_algorithms`,
-which Workers needs for an [ML-DSA-65 signing key](configuration.md#signing-keys); a deployment with an EC
-key does not use it. A custom Wrangler configuration needs the flag before such a key is deployed. Every
-`wrangler deploy` and `wrangler secret` command below passes the Worker's name with `--name`.
+The repository's `wrangler.jsonc` sets the entry point (`src/runtimes/workers.ts`), compatibility date
+and [Workers Logs](#logs). It defines no routes and disables `workers_dev` and preview URLs
+([configuration][cf-wrangler-config]). The commands below select the Worker with `--name`.
+
+Keep `webcrypto_modern_algorithms` enabled in custom configurations if `SIGNING_KEYS` contains any
+[ML-DSA-65 key](configuration.md#signing-keys), including a retired public key.
 
 ## Configuration and secrets
 

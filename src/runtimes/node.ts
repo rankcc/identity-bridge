@@ -31,7 +31,7 @@ export interface NodeServerOptions {
 
 export interface NodeServer {
     server: Server
-    // Settles once the runtime has loaded or failed to; requests that arrive before wait for it
+    // Early requests wait for configuration and key loading to finish.
     ready: Promise<void>
 }
 
@@ -94,8 +94,7 @@ async function serve(req: IncomingMessage, res: ServerResponse, server: Server, 
     if (line) deps.log(line)
     res.statusCode = response.status
     for (const [name, value] of response.headers) res.appendHeader(name, value)
-    // A body left unread is not drained, so a client cannot keep sending past the limit; and once shutting
-    // down, a connection closes with its last answer rather than waiting to go idle
+    // Close on unread bodies to enforce the size limit, and during shutdown to avoid waiting for idle sockets.
     if (!req.complete || !server.listening) res.setHeader('connection', 'close')
     res.end(body)
 }

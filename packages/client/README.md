@@ -34,9 +34,8 @@ const response = await fetch('https://api.acme.example/me', {
 bridge.clear()
 ```
 
-Call `getToken()` before each request to your backend: it answers from memory while the token is fresh. The
-bridge lets a browser read its answers only from the origins listed for the product in the bridge
-configuration.
+Call `getToken()` before each backend request. For cross-origin access, add the browser's origin to the
+product's `allowedOrigins`.
 
 ### Node.js
 
@@ -82,18 +81,15 @@ helper reads only token and error fields, never WeChat's session key.
 
 - **Exchange.** When a new bridge token is needed, `getToken()` calls `getIdpToken()` and POSTs its result to
   `${url}/token` as an [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) token exchange for `audience`.
-- **Cache.** The bridge token is kept in memory only, never in storage. It is reused while more than
-  `min(refreshBeforeSeconds, expires_in / 2)` seconds of its lifetime remain; after that the next call
-  exchanges a fresh IdP token. The lifetime is counted from when the answer arrives, by the client's own
-  clock (`now`, `Date.now` by default). A fixed clock offset is harmless; a backward clock jump or a delayed
-  response can keep a cached token in use past its actual expiry. The backend still enforces `exp`.
-  Supply a monotonic millisecond clock through `now` to avoid clock jumps.
-- **One exchange at a time.** Calls made while an exchange is in flight wait for that exchange.
-- **Retries.** When the transport rejects, or the bridge answers `503 temporarily_unavailable`, the request is
-  sent again twice, after 250 ms and then 1 s, with the same IdP token. Other errors are thrown at once.
-- **Fallback.** If a refresh fails with `network` or `temporarily_unavailable`, callers receive the cached
-  token only while it remains valid by the client's clock and has not been cleared. The next call retries
-  the refresh. Other failures, including `getIdpToken()` failures, are thrown.
+- **Cache.** `getToken()` refreshes when `min(refreshBeforeSeconds, expires_in / 2)` seconds or less remain.
+  The client counts from receipt, so delayed responses or backward clock jumps can keep a token cached
+  past its actual expiry. A monotonic `now` prevents clock jumps. The backend still enforces `exp`.
+- **Concurrency.** Concurrent calls share an exchange until `clear()`.
+- **Retries.** On transport rejection or `503 temporarily_unavailable`, the SDK retries up to twice with
+  the same IdP token, first after 250 ms and then after 1 s.
+- **Fallback.** If the bridge exchange fails with `network` or `temporarily_unavailable`, callers can
+  still use an uncleared token until it expires by the client's clock. The next call retries the refresh.
+  `getIdpToken()` errors always propagate, even when a cached token remains valid.
 
 ## API
 
@@ -146,12 +142,8 @@ Each call gets a new `wx.login` code and POSTs `client_id`, `code` and `tag=wech
 
 ### `BridgeError`
 
-The SDK throws `BridgeError` for a failed token exchange with the bridge or Casdoor.
-
-- `status`: the HTTP status of the answer, or `0` when the transport rejects;
-- `error`: a short code, below.
-
-The bridge's `error_description` is not exposed: branch on `error`.
+A failed bridge or Casdoor exchange throws `BridgeError`. Its `status` is the HTTP status or `0` on
+transport failure. Branch on `error` using the codes below. The SDK omits `error_description`.
 
 When mixing ES module and CommonJS builds, check `error.name` instead of `instanceof BridgeError`: each build
 defines its own class.

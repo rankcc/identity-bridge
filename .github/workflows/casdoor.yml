@@ -26,8 +26,6 @@ jobs:
       fail-fast: false
       matrix:
         casdoor: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned", "latest"]') }}
-        # The kind for a new deployment and the post-quantum kind: the bridge signs ES384 with one, ML-DSA-65 with
-        # the other
         key: [P-384, ML-DSA-65]
     env:
       # Empty selects the script's pinned version, matching docs/idp-casdoor.md.

@@ -5,9 +5,8 @@ export type Payload = Record<string, unknown>
 
 export interface MappedClaims {
     clientIds: string[]
-    // Present only when a uid claim is mapped and the token has it; its value is unchecked
+    // Preserve presence and raw values for the separate uid and timestamp checks.
     uid?: unknown
-    // Likewise for the updatedAt claim
     updatedAt?: unknown
     profile: RawProfile
 }
@@ -34,8 +33,6 @@ export function mapClaims(payload: Payload, mapping: ClaimMapping): MappedClaims
     return mapped
 }
 
-// With a region claim mapped, the phone claim is a national number, and one that does not make an international
-// number with its region is no phone at all
 function phone(payload: Payload, mapping: ClaimMapping): unknown {
     const value = claim(payload, mapping.phone)
     return mapping.phoneRegion === undefined ? value : internationalNumber(value, claim(payload, mapping.phoneRegion))

@@ -2,7 +2,7 @@
 //
 //     node scripts/smoke.ts <base-url> <product-id> [--header 'name: value']...
 //
-// --header applies to every request and may contain credentials, so values are never printed.
+// Avoid logging --header values directly. Error responses may echo them in the body.
 // Repeated headers are combined; cookies use "; ", other headers ", ".
 //
 // Self-contained so deployers can run it with Node's type stripping and no installed dependencies.
@@ -12,15 +12,12 @@ const JWT = 'urn:ietf:params:oauth:token-type:jwt'
 // Product ids are lowercase, so this audience can never be configured
 const UNKNOWN_AUDIENCE = 'Smoke-Test-Unknown-Product'
 const TIMEOUT_MS = 10_000
-// The members of a private or secret JWK (RFC 7518 section 6, and priv of an AKP key): a JWKS holding one has
-// published a signing key
+// Reject leaked private or symmetric key material, including AKP's priv member.
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv']
-// The curves a bridge signing key may be on, each with its algorithm
 const SIGNING = [
     ['P-256', 'ES256'],
     ['P-384', 'ES384'],
 ] as const
-// The one algorithm of an AKP signing key
 const ML_DSA = 'ML-DSA-65'
 
 function usage(problem?: string): never {
@@ -30,8 +27,7 @@ function usage(problem?: string): never {
 
 const extra = new Headers()
 
-// Headers refuses a name that is not a token and a value holding a line break. Its message is not passed on, since
-// it could quote the value.
+// Headers validation errors can quote credentials.
 function addHeader(text: string | undefined): boolean {
     const colon = text?.indexOf(':') ?? -1
     if (text === undefined || colon < 0) return false

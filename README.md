@@ -24,18 +24,17 @@ verify bridge tokens against its JWKS and receive user lifecycle webhooks as sig
   caches IdP public keys independently.
 - **Bounded revocation.** If the IdP stops issuing tokens to a banned user or ended session, existing tokens
   allow access for at most about 32 minutes with the defaults ([calculation](docs/api.md#processing)).
-- **Stable user ids.** A user's id is the UUIDv5 of the IdP's issuer and subject under a fixed namespace, or an
-  id set by an administrator in the IdP. The token and the webhook paths give the same id for the same person,
-  and the override keeps ids across a migration to another IdP.
+- **Stable user ids.** Tokens and events default to a UUIDv5 derived from the IdP issuer and subject.
+  A valid [administrator-set UUID](docs/api.md#user-ids) of any version takes precedence, preserving
+  the user's id across IdP migrations.
 - **Access tokens.** The bridge issues the same [token format](docs/api.md#access-token) for both IdPs.
   It signs with ES256, ES384 or the post-quantum ML-DSA-65, as the deployment's key decides, and includes
   email and phone claims only for verified values.
 - **Privacy.** Invalid IdP tokens receive the same error. Bridge logs record the reason as a code and omit
   tokens, email addresses, phone numbers and payloads.
 
-The bridge does not provide sign-in screens, sessions, refresh tokens, a user directory, roles or permissions,
-or linking one person's accounts across IdPs, and it is not an OpenID Provider. IdPs sign users in; products
-keep their own authorization, keyed by the bridge's user id.
+IdPs handle sign-in, sessions and refresh tokens. Products manage their own directories, account linking
+and authorization by bridge user id. The bridge is not an OpenID Provider.
 
 ## Documentation
 
@@ -78,17 +77,17 @@ Pin a published `vX.Y.Z` tag for deployment. See the [changelog](CHANGELOG.md) f
 
 ## Smoke test
 
-`scripts/smoke.ts` checks a running deployment from outside; run it after every deploy. It needs Node 24 or
-later, nothing installed, no secret and no IdP token:
+Run the smoke test after each deployment with Node 24 or later. It needs no installed dependencies or IdP token.
 
 ```sh
 node scripts/smoke.ts https://id.acme.example acme
 ```
 
-It checks health, public JWKS contents, token exchange error responses and unknown-path handling, and exits
-with `1` on any mismatch. It does not exercise a valid IdP token exchange or webhook delivery. Each
-`--header 'name: value'` is sent with every request, such as the cookie an
-[ESA default domain](docs/deploy-esa.md#default-domain-and-staging) needs; header values are never printed.
+It checks health, public keys, token exchange errors and unknown paths. It exits with `1` on a mismatch.
+Successful exchanges and webhook delivery require separate checks. Use `--header 'name: value'` for each
+extra header, such as an [ESA cookie](docs/deploy-esa.md#default-domain-and-staging). The script sends
+these headers on every request. Failure output can include response bodies, so protect the logs if
+a server or proxy could echo credentials.
 
 ## Development
 
@@ -107,18 +106,18 @@ npm run dev         # a local Worker, reading .dev.vars
 `node scripts/dev-env.ts` prints throwaway values on `*.example` hosts for local runs; see
 [deploy-node.md](docs/deploy-node.md#trying-it-locally).
 
-Build with `npm run build:node` before running the IdP integration checks. Each gives its bridge a P-384
-signing key, so it signs ES384; `E2E_SIGNING_KEY=ML-DSA-65` makes it an ML-DSA-65 key, which needs a Node
-whose WebCrypto has ML-DSA. CI runs each check once with either:
+Run `npm run build:node` before the IdP integration checks. Both scripts accept `E2E_SIGNING_KEY=P-256`,
+`P-384` (default) or `ML-DSA-65`. The last requires ML-DSA support in Node's WebCrypto. CI runs each
+check with both P-384 and ML-DSA-65.
 
-- `node scripts/e2e-casdoor.ts [image]`: token exchange, webhook delivery and user write permissions against a
-  throwaway Casdoor container configured as in [the setup guide](docs/idp-casdoor.md). Requires Docker and
-  `openssl`; the optional image selects another Casdoor version. CI runs it against the pinned version on
-  service changes, and against both the pinned version and `latest` weekly and manually.
-- `node scripts/e2e-clerk.ts`: token exchange against a dedicated Clerk development instance configured as in
-  [the setup guide](docs/idp-clerk.md). Set `CLERK_SECRET_KEY` and either `CLERK_ISSUER` (the Frontend API URL)
-  or `CLERK_PUBLISHABLE_KEY`. It creates and deletes test users; webhooks are not covered. CI runs on service
-  changes, weekly and manually, but skips fork and Dependabot pull requests.
+- `node scripts/e2e-casdoor.ts [image]` checks token exchange, webhook delivery and user write permissions
+  in a throwaway Casdoor container. It needs Docker and `openssl`. The test uses a cross-organization
+  webhook to exercise filtering. Follow the [setup guide](docs/idp-casdoor.md) for production.
+  CI uses the pinned image on relevant pull requests and adds `latest` on weekly and manual runs.
+- `node scripts/e2e-clerk.ts` checks token exchange on a dedicated [Clerk development instance](docs/idp-clerk.md).
+  Set `CLERK_SECRET_KEY` and either `CLERK_ISSUER` (the Frontend API URL) or `CLERK_PUBLISHABLE_KEY`.
+  It creates and deletes test users and skips webhooks. CI runs weekly, manually and on relevant pull
+  requests, excluding forks and Dependabot.
 
 ## Security
 

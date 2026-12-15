@@ -1,5 +1,3 @@
-// Keys are generated per run, so no key material is ever committed
-
 // A JWK as the secret holds it: an EC key, or an AKP key, whose members TypeScript's JsonWebKey lacks
 export type BridgeJwk = JsonWebKey & { pub?: string; priv?: string }
 
@@ -33,14 +31,12 @@ const RSA: Record<RsaAlgorithm, { name: string; hash: string }> = {
 const CURVES: Record<EcAlgorithm, string> = { ES256: 'P-256', ES384: 'P-384' }
 
 export type BridgeCurve = 'P-256' | 'P-384'
-// What a bridge signing key may be: an EC key on one of two curves, or an ML-DSA-65 key
 export type BridgeKeyKind = BridgeCurve | 'ML-DSA-65'
 
 const AKP_PUBLIC = ['kty', 'alg', 'pub'] as const
 const AKP_PRIVATE = [...AKP_PUBLIC, 'priv'] as const
 
-// An active private JWK and `retired` public ones, members limited to what the secret holds. The retired keys
-// may be of another kind than the active one, as they are while a deployment changes its algorithm.
+// During rotation, retired keys can use a different algorithm from the active key.
 export async function bridgeSigningKeys(retired = 0, kind: BridgeKeyKind = 'P-256', retiredKind: BridgeKeyKind = kind): Promise<BridgeKeys> {
     const active = await bridgeJwk(kind, true)
     const old = await Promise.all(Array.from({ length: retired }, () => bridgeJwk(retiredKind, false)))
