@@ -146,8 +146,7 @@ Each call gets a new `wx.login` code and POSTs `client_id`, `code` and `tag=wech
 
 ### `BridgeError`
 
-The SDK throws `BridgeError` for a failed token exchange with the bridge or Casdoor. A `wx.login` failure
-rejects with a plain `Error`.
+The SDK throws `BridgeError` for a failed token exchange with the bridge or Casdoor.
 
 - `status`: the HTTP status of the answer, or `0` when the transport rejects;
 - `error`: a short code, below.

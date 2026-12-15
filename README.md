@@ -118,8 +118,7 @@ whose WebCrypto has ML-DSA. CI runs each check once with either:
 - `node scripts/e2e-clerk.ts`: token exchange against a dedicated Clerk development instance configured as in
   [the setup guide](docs/idp-clerk.md). Set `CLERK_SECRET_KEY` and either `CLERK_ISSUER` (the Frontend API URL)
   or `CLERK_PUBLISHABLE_KEY`. It creates and deletes test users; webhooks are not covered. CI runs on service
-  changes, weekly and manually, but skips fork and Dependabot pull requests. Keep this external-service
-  check out of required checks.
+  changes, weekly and manually, but skips fork and Dependabot pull requests.
 
 ## Security
 

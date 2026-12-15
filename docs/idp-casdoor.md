@@ -8,8 +8,7 @@ This guide is checked against Casdoor [4.29.0][casdoor-commit] and links to that
 documentation differs. [`scripts/e2e-casdoor.ts`](../scripts/e2e-casdoor.ts) exercises this setup;
 see [Development](../README.md#development) for prerequisites and CI coverage.
 
-[Webhooks](#webhook) need Casdoor 4.28 or later. No minimum is known for token exchange, which CI exercises
-against 4.29.0 and Casdoor's newest release only.
+[Webhooks](#webhook) need Casdoor 4.28 or later. No minimum is known for token exchange.
 
 ## Instance
 
@@ -115,9 +114,8 @@ refresh: they call [`wx.login`][wx-login] again for a new code.
 
 To keep user ids across a migration to Casdoor, write each user's previous bridge user id into a `Properties`
 key, such as `uid`, select `Properties.uid` as a token field, and configure `"uid": "uid"` in the IdP's claims
-and `"uidField": "uid"` on the webhook source ([user ids](api.md#user-ids)). During the migration the product binds both IdPs, so
-neither may map `updatedAt`: turn [profile times](api.md#profile-time) off first, products clearing their stored
-times, and on again once the product binds Casdoor alone.
+and `"uidField": "uid"` on the webhook source. During the migration the product binds both IdPs, so neither
+may map `updatedAt` ([user ids](api.md#user-ids)).
 
 - The value must be a canonical UUID, other than all zeros or all `f`. Any other value fails every exchange of
   that user (`bad_uid`).
@@ -166,9 +164,8 @@ MFA ([source][casdoor-phone-mfa]), and it does not let users write the number th
 Administrators, application credentials, syncers and uploads write numbers without a code. They are trusted
 here as they are for the [user id override](#user-id-override).
 
-These paths were also exercised against Casdoor 4.29.0: a sign-up and a change of number were refused without
-the code, a user's `update-user` left the number alone, their change of region was refused under `Admin` and
-accepted without the account item, and an administrator's `0212345678` was stored as `212345678`.
+[`scripts/e2e-casdoor.ts`](../scripts/e2e-casdoor.ts) checks these refusals and the dropped zero on every run.
+Without the account item, a user's change of region was accepted (Casdoor 4.29.0).
 
 ## Webhook
 
@@ -177,13 +174,10 @@ One Casdoor webhook per organization, each relayed by one bridge source that nam
 the [record][casdoor-records] of the API call. Those docs also leave out the extended user option, the token
 fields and the names of the retry fields.
 
-The bridge uses the stored record id as its [event id](api.md#casdoor-sources).
-[Casdoor 4.27][casdoor-record-427] sends the webhook before storing the record, with id `0`.
-The bridge answers `200`, relays nothing and logs [`bad_payload`](configuration.md#log-codes).
-[Casdoor 4.28][casdoor-record-428] stores the record first. Those ids
-number the rows of one database: after a restore from a backup, or a move to a new database that does not carry
-the records over, Casdoor gives out ids it has used before, and products discard the events that carry them as
-repeats.
+The bridge uses the stored record id as its [event id](api.md#casdoor-sources), which is why it needs Casdoor
+4.28 or later. Those ids number the rows of one database: after a restore from a backup, or a move to a new
+database that does not carry the records over, Casdoor gives out ids it has used before, and products discard
+the events that carry them as repeats.
 
 | Setting | Value |
 |---|---|
@@ -197,13 +191,7 @@ repeats.
 | Single org only (`singleOrgOnly`) | on |
 | Organization | the product's organization |
 
-The bridge source:
-
-```json
-"webhookSources": {
-  "casdoor-acme": { "type": "casdoor", "idp": "casdoor", "organization": "acme", "uidField": "uid", "products": ["acme"] }
-}
-```
+The bridge source is the `webhookSources` record of the [Casdoor example](configuration.md#a-casdoor-deployment).
 
 - **A public address.** The webhooks of every organization but `built-in` may send requests only to Internet
   addresses ([Casdoor][casdoor-webhooks], [source][casdoor-public-only]), so the bridge must be reachable at
@@ -227,7 +215,8 @@ The bridge source:
   ([source][casdoor-console-default]), so check it on a webhook a global admin created.
 - **Whole user rows on deletion.** When `uid` is mapped, a deletion's `object` must carry the user's
   `properties`, an object or `null`; without the member the bridge cannot tell "no override" from "override not
-  sent", and answers `bad_payload`. Casdoor's console sends the whole user row. A deletion through the API
+  sent", and answers `200` without relaying it, logged as `bad_payload`. Casdoor's console sends the whole user
+  row. A deletion through the API
   must do the same.
 
 ### Retries
@@ -279,8 +268,7 @@ the instance is inside each product's trust boundary for lifecycle events, admin
 organizations included. A product treats an event as it would its own user's creation or deletion, so an
 instance shared by products that must not trust one another's administrators is not safe to relay from. Give
 each such trust domain its own Casdoor instance, or do not configure a webhook source and let products rely on
-the [revocation bound](api.md#processing) alone (a deleted user's refresh is refused and their last tokens
-expire) rather than on events.
+the [revocation bound](api.md#processing) alone rather than on events.
 
 ## What is not relayed
 
@@ -301,7 +289,6 @@ For most actions a record's `object` is whatever the caller sent. The bridge rel
   ([source][casdoor-after-request]), when it no longer exists, so `extendedUser` is `null`). Those users lose
   access within the [revocation bound](api.md#processing): their refresh is refused, and their last tokens
   expire.
-- **Every deletion when extended user is off**, as above.
 
 `new-user` follows Casdoor's sign-up flows, not user creation itself ([source][casdoor-new-user]): it fires for
 sign-ups still awaiting an admin's approval ([source][casdoor-signup-record]), and an MFA prompt during an
@@ -320,16 +307,13 @@ The user object's own `createdTime` and `updatedTime` are not used, as API calle
 A mini program signs in with Casdoor's mini program code login:
 
 1. In Casdoor, add a `WeChatMiniProgram` provider with the mini program's AppID and app secret, then add it
-   to the application. Both [4.29.0][casdoor-miniprogram-provider] and [4.33.0][casdoor-miniprogram-provider-433]
-   select the first provider of this type.
-2. The mini program calls [`wx.login`][wx-login] for a code, valid for five minutes and usable once
-   ([login][wx-login-flow]), and posts it with `client_id` and `tag=wechat_miniprogram` to Casdoor's
-   `/api/login/oauth/access_token` ([guide][casdoor-miniprogram], [source][casdoor-miniprogram-tag]). No client
-   secret is involved: the WeChat app secret stays in Casdoor.
-   The client SDK's [`casdoorMiniProgramIdpToken`](integrate.md#wechat-mini-programs) handles the login and code exchange.
-
-Add both the bridge's domain and Casdoor's domain to the mini program's server domain list. WeChat lets a mini
-program call only the HTTPS domains listed there, and those domains need ICP filing ([network][wx-network]).
+   to the application. Casdoor selects the application's first provider of this type
+   ([source][casdoor-miniprogram-provider]).
+2. The mini program exchanges a [`wx.login`][wx-login] code at Casdoor ([guide][casdoor-miniprogram],
+   [source][casdoor-miniprogram-tag]); the client SDK's
+   [`casdoorMiniProgramIdpToken`](../packages/client/README.md#wechat-mini-programs) does this, and its README
+   lists what the mini program itself needs. No client secret is involved: the WeChat app secret stays in
+   Casdoor.
 
 [casdoor-docs]: https://casdoor.ai/docs/basic/core-concepts/
 [casdoor-config]: https://casdoor.ai/docs/basic/configuration/
@@ -345,8 +329,6 @@ program call only the HTTPS domains listed there, and those domains need ICP fil
 [casdoor-api]: https://casdoor.ai/docs/basic/public-api/
 [casdoor-miniprogram]: https://casdoor.ai/docs/integration/javascript/wechat_miniprogram/
 [wx-login]: https://developers.weixin.qq.com/miniprogram/dev/api/open-api/login/wx.login.html
-[wx-login-flow]: https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html
-[wx-network]: https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html
 [casdoor-commit]: https://github.com/casdoor/casdoor/tree/3d81f45bc98be0fe379b3a21973c783060066af5
 [casdoor-origin]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/wellknown_oidc_discovery.go#L96-L119
 [casdoor-signing-method]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/token_jwt.go#L820-L835
@@ -406,7 +388,4 @@ program call only the HTTPS domains listed there, and those domains need ICP fil
 [casdoor-unaffected]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/controllers/base.go#L423-L431
 [casdoor-mfa]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/controllers/auth.go#L1418-L1425
 [casdoor-miniprogram-provider]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/provider.go#L272-L280
-[casdoor-miniprogram-provider-433]: https://github.com/casdoor/casdoor/blob/v4.33.0/object/provider.go#L272-L280
-[casdoor-record-427]: https://github.com/casdoor/casdoor/blob/v4.27.0/object/record.go#L262-L269
-[casdoor-record-428]: https://github.com/casdoor/casdoor/blob/v4.28.0/object/record.go#L262-L269
 [casdoor-miniprogram-tag]: https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/token_oauth.go#L65-L75

@@ -113,7 +113,7 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
 | `idps.*.claims` | no | The [claim mapping](#claim-mapping) | see below |
 | `products` | yes | A non-empty object of product records | |
 | `products.*.idps` | yes | A non-empty array of bindings, `{ "idp": "<idp id>" }` plus the optional lists below. Each `idp` exists and is bound at most once per product. With two or more bindings, none of their IdPs may map `updatedAt` ([claim mapping](#claim-mapping)) | |
-| `products.*.idps[].clientIds`, `products.*.idps[].authorizedParties` | no | Non-empty arrays of non-empty strings, checked against the token's client id claim and its `azp`. When two or more products bind the same IdP, each of those bindings MUST list at least one of the two, and no value may appear in the bindings of two products, counting both lists together (a Casdoor token carries its client id as both `aud` and `azp`, [source](https://github.com/casdoor/casdoor/blob/3d81f45bc98be0fe379b3a21973c783060066af5/object/token_jwt.go#L678-L697)): a shared value would let one product's token be exchanged for another's | |
+| `products.*.idps[].clientIds`, `products.*.idps[].authorizedParties` | no | Non-empty arrays of non-empty strings, checked against the token's client id claim and its `azp`. When two or more products bind the same IdP, each of those bindings MUST list at least one of the two, and no value may appear in the bindings of two products, counting both lists together ([Casdoor](idp-casdoor.md#organizations-and-applications)): a shared value would let one product's token be exchanged for another's | |
 | `products.*.allowedOrigins` | no | Origins whose browsers may read `/token` answers ([CORS](api.md#cors)). Each is an `http` or `https` origin equal to `new URL(o).origin`, or `<scheme>://<host>` for another scheme such as `capacitor://localhost`, with no spaces or control characters | `[]` |
 | `products.*.events.url` | no | An `https` URL with no username or password, where the product receives [events](api.md#event-token). Without `events`, the product receives none | |
 | `webhookSources` | no | An object of webhook source records | `{}` |
@@ -151,9 +151,8 @@ A record does not repeat its id as a member: `id` is an unknown key. Durations a
   untimed profiles can no longer update that row. Each product using this mapping must bind a single IdP
   because providers timestamp different things. Before disabling the mapping, clear stored profile times
   as described in the [data rules](integrate.md#data-rules).
-- Claim names depend on the IdP. Casdoor's depend on the application's token format: with `JWT-Custom`, a
-  selected field such as `EmailVerified` becomes the claim `emailVerified`, and `Properties.uid` becomes a
-  top-level `uid` claim ([idp-casdoor.md](idp-casdoor.md#token-format)).
+- Claim names depend on the IdP, and for Casdoor on the application's token format
+  ([idp-casdoor.md](idp-casdoor.md#token-format)).
 
 ### Choosing the durations
 
@@ -164,9 +163,8 @@ exchange more often. With the defaults, the client SDK refreshes on the first ca
 ## Signing keys
 
 `SIGNING_KEYS` holds the deployment's signing keys. A key is an EC key on curve P-256 or P-384, or an
-ML-DSA-65 key, and the key decides the algorithm: a P-256 key signs ES256, a P-384 key signs ES384, an
-ML-DSA-65 key signs ML-DSA-65, a post-quantum signature ([signing algorithm](api.md#signing-algorithm)).
-There is no other setting for the algorithm.
+ML-DSA-65 key, and the key alone decides the algorithm: ES256, ES384 or ML-DSA-65, a post-quantum signature
+([signing algorithm](api.md#signing-algorithm)).
 
 ```json
 {"active": {"kty": "EC", "crv": "P-384", "x": "...", "y": "...", "d": "..."}, "retired": [{"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}]}
@@ -202,8 +200,6 @@ Use P-384 for a new deployment, unless one of these holds. Then write `"P-256"` 
 
 - something that verifies the deployment's tokens accepts ES256 alone, such as a server SDK older than 0.0.8
   or a verifier written before ES384 was allowed;
-- the bridge itself is older than 0.0.8. It refuses the key when it loads, with the reason
-  `SIGNING_KEYS.active: must use curve P-256`;
 - the platform's WebCrypto lacks the curve. The load then fails with the reason
   `SIGNING_KEYS.active: this runtime cannot use P-384 keys`.
 
@@ -226,8 +222,10 @@ key only when all of these hold:
   that has it. Otherwise the load fails with the reason
   `SIGNING_KEYS.active: this runtime cannot use ML-DSA-65 keys`. On Workers the flag is opt-in and Cloudflare
   says the API behind it may change;
-- everything that verifies the deployment's tokens accepts ML-DSA-65, in a runtime that has it: the server
-  SDK 0.0.9 or later, or a verifier written for it ([integrate.md](integrate.md#other-languages));
+- everything that verifies the deployment's tokens and events accepts ML-DSA-65, in what is deployed and in a
+  runtime that has it: the server SDK 0.0.9 or later ([its runtimes](../packages/server/README.md#ml-dsa-65)),
+  or a verifier written for it ([integrate.md](integrate.md#other-languages)). A verifier that lacks it
+  rejects every token;
 - every hop between clients and each product takes an `Authorization` header of about 5 KB, which is what
   an access token signed this way is. A token signed with ES384 is about 0.5 KB.
 
@@ -303,20 +301,13 @@ The same steps with `P-256` change a deployment from ES384 to ES256.
 #### To ML-DSA-65
 
 A deployment changes to ML-DSA-65 the same way: the rotation steps, with `ML-DSA-65` after the URL in step 1.
-Four things must be true before step 2, because from that step on every new token is signed with ML-DSA-65
-and is about 5 KB long:
+From step 2 on every new token is signed with ML-DSA-65, so everything listed for
+[generating such a key](#signing-keys) must be true before that step, and two things more:
 
-- **Every verifier of the deployment's tokens and events accepts ML-DSA-65**, in what is deployed, and its
-  runtime has the algorithm. A product on the server SDK needs 0.0.9 or later; on Cloudflare Workers it also
-  needs the `webcrypto_modern_algorithms` compatibility flag, and on Node a version whose WebCrypto has
-  ML-DSA. A verifier of its own needs the rule of [integrate.md](integrate.md#other-languages) for all three
-  algorithms. A verifier that lacks it rejects every token from step 2 on.
-- **Every hop to each product takes the longer token.** Send a request with an `Authorization` header of
-  6000 characters to each product, through the address its clients use: it must reach the product, which
-  answers that the token is invalid. A proxy that answers instead, usually with `400` or `431`, has a limit
-  to raise first. Many stop at 8 KB for one header, which is enough.
-- **The deployment runs 0.0.9 or later, on a runtime that has ML-DSA**, as for
-  [generating such a key](#signing-keys).
+- **Each hop has been tried.** Send a request with an `Authorization` header of 6000 characters to each
+  product, through the address its clients use: it must reach the product, which answers that the token is
+  invalid. A proxy that answers instead, usually with `400` or `431`, has a limit to raise first. Many stop at
+  8 KB for one header, which is enough.
 - **The smoke test is the one of 0.0.9 or later.** An older `scripts/smoke.ts` does not know the key type.
 
 **Going back after step 2** is a rotation with `P-384` after the URL, as above, for the same reason: the
@@ -339,8 +330,8 @@ the source `clerk-acme` reads `WEBHOOK_SECRET_CLERK_ACME`.
 - **Casdoor**: a bearer secret you generate, set as the webhook's `Authorization: Bearer <secret>` header
   ([idp-casdoor.md](idp-casdoor.md#webhook)). For example `openssl rand -hex 32`.
 
-A missing or empty secret, or one with leading or trailing whitespace, fails the runtime load, with a reason
-naming the source. A secret read from a file that ends with a newline is the usual cause: strip it.
+A secret read from a file that ends with a newline is the usual cause of the whitespace
+[load failure](#runtime-load-failures): strip it.
 
 Loading does not verify that the secret matches the IdP. A mismatched secret fails webhook authentication;
 malformed Clerk base64 can cause `500 internal_error`. Neither is detected by `/healthz`.
@@ -361,6 +352,12 @@ To rotate a webhook secret:
 Check the variable limits for [Function Compute](deploy-fc.md#configuration-and-secrets),
 [ESA](deploy-esa.md#variables) or [Workers](deploy-workers.md#limits-and-abuse). For total-size limits, count
 all names and values, including webhook secrets, and leave room for retired public keys during rotation.
+
+An EC key is a few hundred bytes. An ML-DSA-65 key is about 2.7 KB, as the active key and again as a retired
+one, so the key set of a rotation from one ML-DSA-65 key to another is about 5.4 KB. Where a variable cannot
+hold that, as on Workers, such a deployment has two ways to a new key: rotate to a P-384 key and from it to the
+new ML-DSA-65 key, or deploy the new key alone, after which the tokens of the old key are rejected until they
+expire.
 
 Minify `BRIDGE_CONFIG`, for example with `node -e 'process.stdout.write(JSON.stringify(require("./bridge-config.json")))'`.
 
@@ -435,7 +432,7 @@ The reason names what failed and never contains secret material. Its forms:
 | Reason | Cause |
 |---|---|
 | `missing BRIDGE_CONFIG`, `missing SIGNING_KEYS` | The variable is not set or is empty |
-| `config: <path>: <problem>` | The configuration is invalid at that JSON path, such as `config: products.acme.allowedOrigin: unknown key` |
+| `config: invalid JSON`, `config: <path>: <problem>` | `BRIDGE_CONFIG` is not JSON, or is invalid at that JSON path, such as `config: products.acme.allowedOrigin: unknown key` |
 | `SIGNING_KEYS...: <problem>` | The keys are invalid, such as `SIGNING_KEYS.active: private key required` or `SIGNING_KEYS.retired[0]: private key not allowed` |
 | `missing webhook secret for source <id>` | `WEBHOOK_SECRET_<SOURCE>` is not set or is empty |
 | `webhook secret for source <id> has surrounding whitespace` | The secret starts or ends with whitespace, such as a newline |
