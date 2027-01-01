@@ -23,15 +23,15 @@
         "dev": "wrangler dev"
     },
     "dependencies": {
-        "jose": "6.2.18"
+        "jose": "6.3.1"
     },
     "devDependencies": {
-        "@cloudflare/vitest-plugin": "1.10.0",
-        "@types/node": "24.19.4",
+        "@cloudflare/vitest-plugin": "1.13.2",
+        "@types/node": "24.19.5",
         "esbuild": "0.28.2",
-        "typescript": "7.0.2",
+        "typescript": "7.1.2",
         "vitest": "5.1.2",
-        "wrangler": "4.169.0"
+        "wrangler": "4.177.0"
     },
     "allowScripts": {
         "esbuild": false,
